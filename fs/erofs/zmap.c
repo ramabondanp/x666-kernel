@@ -582,6 +582,13 @@ int z_erofs_map_blocks_iter(struct inode *inode,
 	err = z_erofs_get_extent_compressedlen(&m, initial_lcn);
 	if (err)
 		goto unmap_out;
+
+	if (!(map->m_flags & EROFS_MAP_ZIPPED) &&
+	    map->m_llen > map->m_plen) {
+		DBG_BUGON(1);
+		err = -EFSCORRUPTED;
+		goto unmap_out;
+	}
 unmap_out:
 	if (m.kaddr)
 		kunmap_atomic(m.kaddr);
