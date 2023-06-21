@@ -801,7 +801,8 @@ static void z_erofs_decompress_kickoff(struct z_erofs_decompressqueue *io,
 	if (atomic_add_return(bios, &io->pending_bios))
 		return;
 	/* Use workqueue and sync decompression for atomic contexts only */
-	if (in_atomic() || irqs_disabled()) {
+	if (!in_task() || in_atomic() || irqs_disabled() ||
+	    rcu_preempt_depth()) {
 		queue_work(z_erofs_workqueue, &io->u.work);
 		sbi->readahead_sync_decompress = true;
 		return;
