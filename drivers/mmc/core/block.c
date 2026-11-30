@@ -941,7 +941,7 @@ static inline int mmc_blk_part_switch(struct mmc_card *card,
 		ret = mmc_blk_part_switch_post(card, main_md->part_curr);
 	}
 
-	main_md->part_curr = part_type;
+	WRITE_ONCE(main_md->part_curr, part_type);
 	return ret;
 }
 
@@ -1046,7 +1046,7 @@ static int mmc_blk_reset(struct mmc_blk_data *md, struct mmc_host *host,
 			dev_get_drvdata(&host->card->dev);
 		int part_err;
 
-		main_md->part_curr = main_md->part_type;
+		WRITE_ONCE(main_md->part_curr, main_md->part_type);
 		part_err = mmc_blk_part_switch(host->card, md->part_type);
 		if (part_err) {
 			/*
@@ -2296,6 +2296,19 @@ static int mmc_blk_mq_issue_rw_rq(struct mmc_queue *mq,
 	if (err)
 		goto out_post_req;
 
+	/*
+	 * Recovery of the previous request may have reset the card and
+	 * changed part_curr while we were waiting.
+	 */
+	err = mmc_blk_part_switch(mq->card, mq->blkdata->part_type);
+	if (err) {
+		if (prev_req)
+			mmc_blk_mq_post_req(mq, prev_req);
+		if (err == -EBUSY)
+			err = -EIO;
+		goto out_post_req;
+	}
+
 	mq->rw_wait = true;
 	err = mmc_start_request(host, &mqrq->brq.mrq);
 
@@ -2444,17 +2457,34 @@ enum mmc_issued mmc_blk_mq_issue_rq(struct mmc_queue *mq, struct request *req)
 	struct mmc_blk_data *md = mq->blkdata;
 	struct mmc_card *card = md->queue.card;
 	struct mmc_host *host = card->host;
+	struct mmc_blk_data *main_md = dev_get_drvdata(&card->dev);
 	int ret;
 
-	ret = mmc_blk_part_switch(card, md->part_type);
-	if (ret)
-		return MMC_REQ_FAILED_TO_START;
+	/*
+	 * mmc_blk_reset() changes part_curr to the main partition before it
+	 * switches back to the partition of this queue, and leaves it there if
+	 * that fails. The partition switch below then sends CMD6 to the card.
+	 * Wait until the previous request has completed and its error recovery
+	 * has finished before doing so, since the host can only process one
+	 * request at a time.
+	 */
+	if (unlikely(READ_ONCE(main_md->part_curr) != md->part_type)) {
+		ret = mmc_blk_wait_for_idle(mq, host);
+		if (ret)
+			return MMC_REQ_BUSY;
+		ret = mmc_blk_part_switch(card, md->part_type);
+		if (ret)
+			return MMC_REQ_FAILED_TO_START;
+	}
 
 	switch (mmc_issue_type(mq, req)) {
 	case MMC_ISSUE_SYNC:
 		ret = mmc_blk_wait_for_idle(mq, host);
 		if (ret)
 			return MMC_REQ_BUSY;
+		ret = mmc_blk_part_switch(card, md->part_type);
+		if (ret)
+			return MMC_REQ_FAILED_TO_START;
 		switch (req_op(req)) {
 		case REQ_OP_DRV_IN:
 		case REQ_OP_DRV_OUT:
