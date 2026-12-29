@@ -163,12 +163,7 @@ static void touch_free_objects(void)
 
 #ifdef TYPE_B_PROTOCOL
 	for (idx = 0; idx < touch_hcd->max_objects; idx++) {
-		input_mt_slot(touch_hcd->input_dev, idx);
-#ifdef REPORT_Z_MAJOR_VALUE
-		input_report_abs(touch_hcd->input_dev, ABS_MT_PRESSURE, 0);
-		input_report_abs(touch_hcd->input_dev, ABS_MT_TOUCH_MAJOR, 0);
-#endif
-		input_mt_report_slot_state(touch_hcd->input_dev,
+		input_mt_slot(touch_hcd->input_dev, idx);		input_mt_report_slot_state(touch_hcd->input_dev,
 				MT_TOOL_FINGER, 0);
 	}
 #endif
@@ -644,10 +639,6 @@ static void touch_report(void)
 	unsigned int idx;
 	unsigned int x;
 	unsigned int y;
-#ifdef REPORT_Z_MAJOR_VALUE
-	unsigned int z;
-	unsigned int major;
-#endif
 	unsigned int temp;
 	unsigned int status;
 	unsigned int touch_count;
@@ -713,10 +704,6 @@ static void touch_report(void)
 		case GLOVED_FINGER:
 			x = object_data[idx].x_pos;
 			y = object_data[idx].y_pos;
-#ifdef REPORT_Z_MAJOR_VALUE
-			z = object_data[idx].z;
-			major = (object_data[idx].x_width + object_data[idx].y_width) / 2;
-#endif
 			if (bdata->swap_axes) {
 				temp = x;
 				x = y;
@@ -739,26 +726,12 @@ static void touch_report(void)
 					ABS_MT_POSITION_X, x);
 			input_report_abs(touch_hcd->input_dev,
 					ABS_MT_POSITION_Y, y);
-#ifdef REPORT_Z_MAJOR_VALUE
-			input_report_abs(touch_hcd->input_dev,
-					ABS_MT_PRESSURE, z);
-			input_report_abs(touch_hcd->input_dev,
-					ABS_MT_TOUCH_MAJOR, major);
-#endif
-
 #ifndef TYPE_B_PROTOCOL
 			input_mt_sync(touch_hcd->input_dev);
 #endif
-
-#ifdef REPORT_Z_MAJOR_VALUE
-			LOGD(tcm_hcd->pdev->dev.parent,
-					"Finger %d: x = %d, y = %d z = %d, x_width:%d, y_width:%d\n",
-					idx, x, y, z, object_data[idx].x_width, object_data[idx].y_width);
-#else
 			LOGD(tcm_hcd->pdev->dev.parent,
 					"Finger %d: x = %d, y = %d\n",
 					idx, x, y);
-#endif
 			touch_count++;
 			break;
 		default:
@@ -802,12 +775,10 @@ static int touch_set_input_params(void)
 	input_set_abs_params(touch_hcd->input_dev,
 			ABS_MT_POSITION_Y, 0, touch_hcd->max_y, 0, 0);
 
-#ifdef REPORT_Z_MAJOR_VALUE
 	input_set_abs_params(touch_hcd->input_dev,
-			ABS_MT_PRESSURE, 0, MAX_Z_VALUE, 0, 0);
+			ABS_MT_TOUCH_MAJOR, 0, 255, 0, 0);
 	input_set_abs_params(touch_hcd->input_dev,
-			ABS_MT_TOUCH_MAJOR, 0, MAX_MAJOR_VALUE, 0, 0);
-#endif
+			ABS_MT_TOUCH_MINOR, 0, 255, 0, 0);
 
 	input_mt_init_slots(touch_hcd->input_dev, touch_hcd->max_objects,
 			INPUT_MT_DIRECT);
@@ -883,62 +854,17 @@ static int touch_get_input_params(void)
 /**
  * touch_set_input_dev() - Set up input device
  *
- * Allocate an input device, configure the input device based on the particular
- * input events to be reported, and register the input device with the input
- * subsystem.
+ * The MediaTek touch framework owns and registers the input device. Only set
+ * the parameters that depend on the information read from the controller.
  */
 static int touch_set_input_dev(void)
 {
-	int retval;
-	struct ovt_tcm_hcd *tcm_hcd = touch_hcd->tcm_hcd;
+	touch_hcd->input_dev = tpd->dev;
 
-	touch_hcd->input_dev = input_allocate_device();
-	if (touch_hcd->input_dev == NULL) {
-		LOGE(tcm_hcd->pdev->dev.parent,
-				"Failed to allocate input device\n");
-		return -ENODEV;
-	}
+	input_set_capability(touch_hcd->input_dev, EV_KEY, BTN_TOUCH);
+	input_set_capability(touch_hcd->input_dev, EV_KEY, BTN_TOOL_FINGER);
 
-	touch_hcd->input_dev->name = TOUCH_INPUT_NAME;
-	touch_hcd->input_dev->phys = TOUCH_INPUT_PHYS_PATH;
-	touch_hcd->input_dev->id.product = OMNIVISION_TCM_ID_PRODUCT;
-	touch_hcd->input_dev->id.version = OMNIVISION_TCM_ID_VERSION;
-	touch_hcd->input_dev->dev.parent = tcm_hcd->pdev->dev.parent;
-	input_set_drvdata(touch_hcd->input_dev, tcm_hcd);
-
-	set_bit(EV_SYN, touch_hcd->input_dev->evbit);
-	set_bit(EV_KEY, touch_hcd->input_dev->evbit);
-	set_bit(EV_ABS, touch_hcd->input_dev->evbit);
-	set_bit(BTN_TOUCH, touch_hcd->input_dev->keybit);
-	set_bit(BTN_TOOL_FINGER, touch_hcd->input_dev->keybit);
-#ifdef INPUT_PROP_DIRECT
-	set_bit(INPUT_PROP_DIRECT, touch_hcd->input_dev->propbit);
-#endif
-
-#if WAKEUP_GESTURE
-	set_bit(KEY_WAKEUP, touch_hcd->input_dev->keybit);
-	input_set_capability(touch_hcd->input_dev, EV_KEY, KEY_WAKEUP);
-#endif
-
-	retval = touch_set_input_params();
-	if (retval < 0) {
-		LOGE(tcm_hcd->pdev->dev.parent,
-				"Failed to set input parameters\n");
-		input_free_device(touch_hcd->input_dev);
-		touch_hcd->input_dev = NULL;
-		return retval;
-	}
-
-	retval = input_register_device(touch_hcd->input_dev);
-	if (retval < 0) {
-		LOGE(tcm_hcd->pdev->dev.parent,
-				"Failed to register input device\n");
-		input_free_device(touch_hcd->input_dev);
-		touch_hcd->input_dev = NULL;
-		return retval;
-	}
-
-	return 0;
+	return touch_set_input_params();
 }
 
 /**
@@ -995,11 +921,9 @@ static int touch_set_report_config(void)
 	touch_hcd->out.buf[idx++] = TOUCH_OBJECT_N_Y_POSITION;
 	touch_hcd->out.buf[idx++] = 12;
 	touch_hcd->out.buf[idx++] = TOUCH_OBJECT_N_X_WIDTH;
-	touch_hcd->out.buf[idx++] = 16;
+	touch_hcd->out.buf[idx++] = 8;
 	touch_hcd->out.buf[idx++] = TOUCH_OBJECT_N_Y_WIDTH;
-	touch_hcd->out.buf[idx++] = 16;
-	touch_hcd->out.buf[idx++] = TOUCH_OBJECT_N_Z;
-	touch_hcd->out.buf[idx++] = 16;	
+	touch_hcd->out.buf[idx++] = 8;
 	touch_hcd->out.buf[idx++] = TOUCH_FOREACH_END;
 	touch_hcd->out.buf[idx++] = TOUCH_END;
 
@@ -1120,11 +1044,6 @@ static int touch_set_input_reporting(void)
 		goto exit;
 	}
 
-	if (touch_hcd->input_dev != NULL) {
-		input_unregister_device(touch_hcd->input_dev);
-		touch_hcd->input_dev = NULL;
-	}
-
 	retval = touch_set_input_dev();
 	if (retval < 0) {
 		LOGE(tcm_hcd->pdev->dev.parent,
@@ -1139,7 +1058,6 @@ exit:
 
 	return retval;
 }
-
 
 int touch_init(struct ovt_tcm_hcd *tcm_hcd)
 {
@@ -1190,9 +1108,6 @@ int touch_remove(struct ovt_tcm_hcd *tcm_hcd)
 
 	tcm_hcd->report_touch = NULL;
 
-	if (touch_hcd->input_dev)
-		input_unregister_device(touch_hcd->input_dev);
-
 	kfree(touch_hcd->touch_data.object_data);
 	kfree(touch_hcd->prev_status);
 
@@ -1225,13 +1140,11 @@ int touch_reinit(struct ovt_tcm_hcd *tcm_hcd)
 		return 0;
 	}
 
-	if (!tcm_hcd->in_hdl_mode) {
-		retval = tcm_hcd->identify(tcm_hcd, false);
-		if (retval < 0) {
-			LOGE(tcm_hcd->pdev->dev.parent,
+	retval = tcm_hcd->identify(tcm_hcd, false);
+	if (retval < 0) {
+		LOGE(tcm_hcd->pdev->dev.parent,
 				"Failed to do identification\n");
-			return retval;
-		}
+		return retval;
 	}
 
 	retval = touch_set_input_reporting();
@@ -1277,32 +1190,16 @@ int touch_suspend(struct ovt_tcm_hcd *tcm_hcd)
 
 int touch_resume(struct ovt_tcm_hcd *tcm_hcd)
 {
-	int retval;
-
 	if (!touch_hcd)
 		return 0;
 
 	touch_hcd->suspend_touch = false;
 
-	if (tcm_hcd->wakeup_gesture_enabled) {
-		if (touch_hcd->irq_wake) {
-			disable_irq_wake(tcm_hcd->irq);
-			touch_hcd->irq_wake = false;
-		}
-
-		retval = tcm_hcd->set_dynamic_config(tcm_hcd,
-				DC_IN_WAKEUP_GESTURE_MODE,
-				0);
-		if (retval < 0) {
-			LOGE(tcm_hcd->pdev->dev.parent,
-					"Failed to disable wakeup gesture mode\n");
-			return retval;
-		}
+	if (touch_hcd->irq_wake) {
+		disable_irq_wake(tcm_hcd->irq);
+		touch_hcd->irq_wake = false;
 	}
 
 	return 0;
 }
-
-
-
 

@@ -33,13 +33,9 @@
 #include <linux/firmware.h>
 #include "omnivision_tcm_core.h"
 
-
 #define ENABLE_SYS_ZEROFLASH true
 
-#define FW_IMAGE_NAME_PANEL_CHUANGWEI_0 "hdl_firmware_0.img"
-#define FW_IMAGE_NAME_PANEL_CHUANGWEI_1 "hdl_firmware_1.img"
-#define FW_IMAGE_NAME_PANEL_LIMU "hdl_firmware_limu.img"
-#define FW_IMAGE_NAME_PANEL_CHUANGWEI_b "hdl_firmware_b.img"
+#define FW_IMAGE_NAME "hdl_firmware.img"
 
 #define BOOT_CONFIG_ID "BOOT_CONFIG"
 
@@ -76,6 +72,8 @@
 #define TP_RESET_TO_HDL_DELAY_MS 11
 
 #define DOWNLOAD_RETRY_COUNT 10
+
+#define FW_REQUEST_DELAY_MS 3000
 
 enum f35_error_code {
 	SUCCESS = 0,
@@ -203,7 +201,7 @@ DECLARE_COMPLETION(zeroflash_remove_complete);
 
 STORE_PROTOTYPE(zeroflash, hdl)
 
-static struct device_attribute *attrs[] = {
+static struct kobj_attribute *attrs[] = {
 	ATTRIFY(hdl),
 };
 
@@ -233,8 +231,8 @@ static int zeroflash_wait_hdl(struct ovt_tcm_hcd *tcm_hcd)
 	return retval;
 }
 
-static ssize_t zeroflash_sysfs_hdl_store(struct device *dev,
-		struct device_attribute *attr, const char *buf, size_t count)
+static ssize_t zeroflash_sysfs_hdl_store(struct kobject *kobj,
+		struct kobj_attribute *attr, const char *buf, size_t count)
 {
 	int retval = 0;
 	unsigned int input;
@@ -469,6 +467,8 @@ static int zeroflash_parse_fw_image(void)
 			image_info->app_config.data = content;
 			image_info->app_config.flash_addr = flash_addr;
 			image_info->packrat_number = le4_to_uint(&content[14]);
+			if (length > 33)
+				tcm_hcd->fw_version = content[33];
 			LOGD(tcm_hcd->pdev->dev.parent,
 					"Application config size = %d\n",
 					length);
@@ -521,77 +521,21 @@ static int zeroflash_get_fw_image(void)
 	int retval;
 	struct ovt_tcm_hcd *tcm_hcd = zeroflash_hcd->tcm_hcd;
 
-	if (zeroflash_hcd->fw_entry != NULL) {
-		release_firmware(zeroflash_hcd->fw_entry);
-		zeroflash_hcd->fw_entry = NULL;
-		zeroflash_hcd->image = NULL;
-	} else {
-		msleep(10000); //power on case, sleep 10s to get the file system img
-	}
-	if (zeroflash_hcd->image == NULL) {
-		switch (g_firmware_version)
-		{
-		case 0:
-			retval = request_firmware(&zeroflash_hcd->fw_entry,
-					FW_IMAGE_NAME_PANEL_CHUANGWEI_0,
-					tcm_hcd->pdev->dev.parent);
-			printk("success to request %s\n",
-					FW_IMAGE_NAME_PANEL_CHUANGWEI_0);
-			if (retval < 0) {
-				LOGE(tcm_hcd->pdev->dev.parent,
-						"Failed to request %s\n",
-						FW_IMAGE_NAME_PANEL_CHUANGWEI_0);
-				return retval;
-			}
-			break;
-		case 1:
-			retval = request_firmware(&zeroflash_hcd->fw_entry,
-					FW_IMAGE_NAME_PANEL_CHUANGWEI_1,
-					tcm_hcd->pdev->dev.parent);
-			printk("success to request %s\n",
-					FW_IMAGE_NAME_PANEL_CHUANGWEI_1);
-			if (retval < 0) {
-				LOGE(tcm_hcd->pdev->dev.parent,
-						"Failed to request %s\n",
-						FW_IMAGE_NAME_PANEL_CHUANGWEI_1);
-				return retval;
-			}
-			break;
-		case 2:
-			retval = request_firmware(&zeroflash_hcd->fw_entry,
-					FW_IMAGE_NAME_PANEL_LIMU,
-					tcm_hcd->pdev->dev.parent);
-			printk("success to request %s\n",
-					FW_IMAGE_NAME_PANEL_LIMU);
-			if (retval < 0) {
-				LOGE(tcm_hcd->pdev->dev.parent,
-						"Failed to request %s\n",
-						FW_IMAGE_NAME_PANEL_LIMU);
-				return retval;
-			}
-			break;
-		case 3:
-			retval = request_firmware(&zeroflash_hcd->fw_entry,
-					FW_IMAGE_NAME_PANEL_CHUANGWEI_b,
-					tcm_hcd->pdev->dev.parent);
-			printk("success to request %s\n",
-					FW_IMAGE_NAME_PANEL_CHUANGWEI_b);
-			if (retval < 0) {
-				LOGE(tcm_hcd->pdev->dev.parent,
-						"Failed to request %s\n",
-						FW_IMAGE_NAME_PANEL_CHUANGWEI_b);
-				return retval;
-			}
-			break;
-		default:
-			break;
-		}
-	}
+	/* keep the image, it is needed again after every resume */
+	if (zeroflash_hcd->fw_entry != NULL)
+		return 0;
 
-	if (zeroflash_hcd->fw_entry == NULL) {
+	/* wait for the vendor partition, this first runs during boot */
+	msleep(FW_REQUEST_DELAY_MS);
+
+	retval = request_firmware(&zeroflash_hcd->fw_entry,
+			FW_IMAGE_NAME,
+			tcm_hcd->pdev->dev.parent);
+	if (retval < 0) {
 		LOGE(tcm_hcd->pdev->dev.parent,
-				"g_firmware_version error value:%d\n", g_firmware_version);
-		return -EINVAL;
+				"Failed to request %s\n",
+				FW_IMAGE_NAME);
+		return retval;
 	}
 
 	LOGD(tcm_hcd->pdev->dev.parent,
@@ -1099,9 +1043,9 @@ static int zeroflash_download_app_fw(void)
 
 #if TP_RESET_TO_HDL_DELAY_MS
 	if (bdata->tpio_reset_gpio >= 0) {
-		gpio_set_value(bdata->tpio_reset_gpio, bdata->reset_on_state);
+		tpd_gpio_output(bdata->tpio_reset_gpio, bdata->reset_on_state);
 		msleep(bdata->reset_active_ms);
-		gpio_set_value(bdata->tpio_reset_gpio, !bdata->reset_on_state);
+		tpd_gpio_output(bdata->tpio_reset_gpio, !bdata->reset_on_state);
 		mdelay(TP_RESET_TO_HDL_DELAY_MS);
 	}
 #endif
@@ -1136,14 +1080,12 @@ static int zeroflash_download_app_fw(void)
 	return 0;
 }
 
-
 static void zeroflash_do_f35_firmware_download(void)
 {
 	int retval = 0;
 	struct rmi_f35_data data;
 	struct ovt_tcm_hcd *tcm_hcd = zeroflash_hcd->tcm_hcd;
 	static unsigned int retry_count;
-	const struct ovt_tcm_board_data *bdata = tcm_hcd->hw_if->bdata;
 
 	if (tcm_hcd->irq_enabled) {
 		retval = tcm_hcd->enable_irq(tcm_hcd, false, true);
@@ -1207,10 +1149,8 @@ static void zeroflash_do_f35_firmware_download(void)
 	/* perform firmware downloading */
 	retval = zeroflash_download_app_fw();
 	if (retval < 0) {
-        
-		
 		LOGE(tcm_hcd->pdev->dev.parent,
-				"Failed to download application firmware, so reset tp \n");
+				"Failed to download application firmware, so reset tp\n");
 		goto exit;
 	}
 
@@ -1219,12 +1159,9 @@ static void zeroflash_do_f35_firmware_download(void)
 
 exit:
 	if (retval < 0) {
-        gpio_set_value(bdata->reset_gpio, 0);
-        msleep(5);
-        gpio_set_value(bdata->reset_gpio, 1);        
-        msleep(5);
+		ovt_tcm_pulse_reset(tcm_hcd);
 		retry_count++;
-    }
+	}
 
 	if (DOWNLOAD_RETRY_COUNT && retry_count > DOWNLOAD_RETRY_COUNT) {
 		//retval = tcm_hcd->enable_irq(tcm_hcd, false, true);
@@ -1237,7 +1174,7 @@ exit:
 		LOGD(tcm_hcd->pdev->dev.parent,
 				"Interrupt is disabled\n");
 	} else {
-		retval = tcm_hcd->enable_irq(tcm_hcd, true, NULL);
+		retval = tcm_hcd->enable_irq(tcm_hcd, true, false);
 		if (retval < 0) {
 			LOGE(tcm_hcd->pdev->dev.parent,
 					"Failed to enable interrupt\n");
@@ -1256,7 +1193,6 @@ static void zeroflash_do_romboot_firmware_download(void)
 	unsigned int data_size_blocks;
 	unsigned int image_size;
 	struct ovt_tcm_hcd *tcm_hcd = zeroflash_hcd->tcm_hcd;
-	const struct ovt_tcm_board_data *bdata = tcm_hcd->hw_if->bdata;
 
 	LOGN(tcm_hcd->pdev->dev.parent,
 			"Prepare ROMBOOT firmware download\n");
@@ -1266,7 +1202,7 @@ static void zeroflash_do_romboot_firmware_download(void)
 	resp_buf_size = 0;
 
 	if (!tcm_hcd->irq_enabled) {
-		retval = tcm_hcd->enable_irq(tcm_hcd, true, NULL);
+		retval = tcm_hcd->enable_irq(tcm_hcd, true, false);
 		if (retval < 0) {
 			LOGE(tcm_hcd->pdev->dev.parent,
 					"Failed to enable interrupt\n");
@@ -1340,12 +1276,8 @@ static void zeroflash_do_romboot_firmware_download(void)
 		LOGE(tcm_hcd->pdev->dev.parent,
 				"Failed to write command ROMBOOT DOWNLOAD");
 		UNLOCK_BUFFER(zeroflash_hcd->out);
-		if (tcm_hcd->status_report_code != REPORT_IDENTIFY) {
-			gpio_set_value(bdata->reset_gpio, 0);
-			msleep(5);
-			gpio_set_value(bdata->reset_gpio, 1);
-			msleep(5);
-		}
+		if (tcm_hcd->status_report_code != REPORT_IDENTIFY)
+			ovt_tcm_pulse_reset(tcm_hcd);
 		goto exit;
 	}
 	UNLOCK_BUFFER(zeroflash_hcd->out);
@@ -1354,12 +1286,8 @@ static void zeroflash_do_romboot_firmware_download(void)
 	if (retval < 0) {
 		LOGE(tcm_hcd->pdev->dev.parent,
 				"Failed to switch to bootloader");
-		if (tcm_hcd->status_report_code != REPORT_IDENTIFY) {
-			gpio_set_value(bdata->reset_gpio, 0);
-			msleep(5);
-			gpio_set_value(bdata->reset_gpio, 1);
-			msleep(5);
-		}
+		if (tcm_hcd->status_report_code != REPORT_IDENTIFY)
+			ovt_tcm_pulse_reset(tcm_hcd);
 		goto exit;
 	}
 
@@ -1414,8 +1342,7 @@ static int zeroflash_init(struct ovt_tcm_hcd *tcm_hcd)
 	}
 
 	for (idx = 0; idx < ARRAY_SIZE(attrs); idx++) {
-		//retval = sysfs_create_file(zeroflash_hcd->sysfs_dir,
-		retval = sysfs_create_file(&tcm_hcd->pdev->dev.kobj,	//default path
+		retval = sysfs_create_file(zeroflash_hcd->sysfs_dir,
 				&(*attrs[idx]).attr);
 		if (retval < 0) {
 			LOGE(tcm_hcd->pdev->dev.parent,
@@ -1460,7 +1387,6 @@ static int zeroflash_remove(struct ovt_tcm_hcd *tcm_hcd)
 
 		kobject_put(zeroflash_hcd->sysfs_dir);
 	}
-
 
 	cancel_work_sync(&zeroflash_hcd->config_work);
 	flush_workqueue(zeroflash_hcd->workqueue);
@@ -1542,13 +1468,12 @@ static struct ovt_tcm_module_cb zeroflash_module = {
 	.resume = NULL,
 };
 
-int __init zeroflash_module_init(void)
+static int __init zeroflash_module_init(void)
 {
 	return ovt_tcm_add_module(&zeroflash_module, true);
 }
-EXPORT_SYMBOL(zeroflash_module_init);
 
-void __exit zeroflash_module_exit(void)
+static void __exit zeroflash_module_exit(void)
 {
 	ovt_tcm_add_module(&zeroflash_module, false);
 
@@ -1556,10 +1481,9 @@ void __exit zeroflash_module_exit(void)
 
 	return;
 }
-EXPORT_SYMBOL(zeroflash_module_exit);
 
-// module_init(zeroflash_module_init);
-// module_exit(zeroflash_module_exit);
+module_init(zeroflash_module_init);
+module_exit(zeroflash_module_exit);
 
 MODULE_AUTHOR("omnivision, Inc.");
 MODULE_DESCRIPTION("omnivision TCM Zeroflash Module");
