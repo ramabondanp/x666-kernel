@@ -103,7 +103,7 @@ static void mt_led_cc_activate(struct led_classdev *led)
 out_change_mode:
 		i = ARRAY_SIZE(mt_led_cc_mode_attrs);
 out_create_file:
-		while (--i > 0)
+		while (--i >= 0)
 			device_remove_file(led->dev, mt_led_cc_mode_attrs + i);
 	} else
 		dev_err(led->dev, "not Support MT CC Trigger\n");
@@ -222,7 +222,7 @@ static void mt_led_pwm_activate(struct led_classdev *led)
 out_change_mode:
 		i = ARRAY_SIZE(mt_led_pwm_mode_attrs);
 out_create_file:
-		while (--i > 0)
+		while (--i >= 0)
 			device_remove_file(led->dev, mt_led_pwm_mode_attrs + i);
 	} else
 		dev_err(led->dev, "Not Support MT PWM Trigger\n");
@@ -364,7 +364,7 @@ static void mt_led_breath_activate(struct led_classdev *led)
 out_change_mode:
 		i = ARRAY_SIZE(mt_led_breath_mode_attrs);
 out_create_file:
-		while (--i > 0)
+		while (--i >= 0)
 			device_remove_file(
 				led->dev, mt_led_breath_mode_attrs + i);
 	} else
@@ -466,7 +466,7 @@ int mt_led_trigger_register(struct mt_led_ops *ops)
 	return 0;
 
 out_led_trigger:
-	while (--i > 0)
+	while (--i >= 0)
 		led_trigger_unregister(&mt_led_trigger[i]);
 
 	return -EINVAL;
