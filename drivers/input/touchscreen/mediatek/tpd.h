@@ -163,6 +163,11 @@ extern void tpd_get_dts_info(void);
 #endif
 extern void tpd_gpio_as_int(int pin);
 extern void tpd_gpio_output(int pin, int level);
+/* values of the pin argument; anything else selects the reset pin */
+#define TPD_PIN_RST	0
+#define TPD_PIN_EINT	1
+#define TPD_PIN_CS	3
+#define TPD_PIN_CLK	4
 extern const struct of_device_id touch_of_match[];
 #ifdef TPD_DEBUG_CODE
 #include "tpd_debug.h"

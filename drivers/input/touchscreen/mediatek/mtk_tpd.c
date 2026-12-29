@@ -41,6 +41,8 @@ struct pinctrl *pinctrl1;
 struct pinctrl_state *pins_default;
 struct pinctrl_state *eint_as_int, *eint_output0,
 		*eint_output1, *rst_output0, *rst_output1;
+static struct pinctrl_state *cs_output0, *cs_output1;
+static struct pinctrl_state *clk_output0, *clk_output1;
 const struct of_device_id touch_of_match[] = {
 	{ .compatible = "mediatek,touch", },
 	{ .compatible = "mediatek,mt8167-touch", },
@@ -149,8 +151,19 @@ void tpd_gpio_as_int(int pin)
 	mutex_unlock(&tpd_set_gpio_mutex);
 }
 
+/* The CS and CLK states are optional, not every board describes them */
+static void tpd_select_optional_state(struct pinctrl_state *state)
+{
+	if (!IS_ERR_OR_NULL(state))
+		pinctrl_select_state(pinctrl1, state);
+}
+
 void tpd_gpio_output(int pin, int level)
 {
+	if (IS_ERR_OR_NULL(pinctrl1)) {
+		TPD_DMESG("%s: no pinctrl\n", __func__);
+		return;
+	}
 	mutex_lock(&tpd_set_gpio_mutex);
 	TPD_DEBUG("%s pin = %d, level = %d\n", __func__, pin, level);
 	if (pin == 1) {
@@ -158,6 +171,10 @@ void tpd_gpio_output(int pin, int level)
 			pinctrl_select_state(pinctrl1, eint_output1);
 		else
 			pinctrl_select_state(pinctrl1, eint_output0);
+	} else if (pin == TPD_PIN_CS) {
+		tpd_select_optional_state(level ? cs_output1 : cs_output0);
+	} else if (pin == TPD_PIN_CLK) {
+		tpd_select_optional_state(level ? clk_output1 : clk_output0);
 	} else {
 		if (tpd_dts_data.tpd_use_ext_gpio) {
 #ifdef CONFIG_MTK_MT6306_GPIO_SUPPORT
@@ -175,6 +192,16 @@ void tpd_gpio_output(int pin, int level)
 	}
 	mutex_unlock(&tpd_set_gpio_mutex);
 }
+
+static struct pinctrl_state *tpd_lookup_optional_state(const char *name)
+{
+	struct pinctrl_state *state = pinctrl_lookup_state(pinctrl1, name);
+
+	if (IS_ERR(state))
+		TPD_DMESG("Cannot find pinctrl %s!\n", name);
+	return state;
+}
+
 int tpd_get_gpio_info(struct platform_device *pdev)
 {
 	int ret;
@@ -227,6 +254,10 @@ int tpd_get_gpio_info(struct platform_device *pdev)
 			return ret;
 		}
 	}
+	cs_output0 = tpd_lookup_optional_state("state_cs_output0");
+	cs_output1 = tpd_lookup_optional_state("state_cs_output1");
+	clk_output0 = tpd_lookup_optional_state("state_clk_output0");
+	clk_output1 = tpd_lookup_optional_state("state_clk_output1");
 	TPD_DEBUG("[tpd%d] mt_tpd_pinctrl----------\n", pdev->id);
 	return 0;
 }
