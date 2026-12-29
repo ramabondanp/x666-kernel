@@ -358,10 +358,17 @@ static int zeroflash_parse_fw_image(void)
 	struct ovt_tcm_hcd *tcm_hcd = zeroflash_hcd->tcm_hcd;
 	const unsigned char *image;
 	const unsigned char *content;
+	size_t size = zeroflash_hcd->fw_entry->size;
 
 	image = zeroflash_hcd->image;
 	image_info = &zeroflash_hcd->image_info;
 	header = (struct image_header *)image;
+
+	if (size < sizeof(*header)) {
+		LOGE(tcm_hcd->pdev->dev.parent,
+				"Image file too small\n");
+		return -EINVAL;
+	}
 
 	magic_value = le4_to_uint(header->magic_value);
 	if (magic_value != IMAGE_FILE_MAGIC_VALUE) {
@@ -375,8 +382,21 @@ static int zeroflash_parse_fw_image(void)
 	offset = sizeof(*header);
 	num_of_areas = le4_to_uint(header->num_of_areas);
 
+	if (num_of_areas > (size - offset) / 4) {
+		LOGE(tcm_hcd->pdev->dev.parent,
+				"Image file truncated\n");
+		return -EINVAL;
+	}
+
 	for (idx = 0; idx < num_of_areas; idx++) {
 		addr = le4_to_uint(image + offset);
+		if (size < sizeof(*descriptor) ||
+				addr > size - sizeof(*descriptor)) {
+			LOGE(tcm_hcd->pdev->dev.parent,
+					"Area %d outside of the image file\n",
+					idx);
+			return -EINVAL;
+		}
 		descriptor = (struct area_descriptor *)(image + addr);
 		offset += 4;
 
@@ -385,6 +405,12 @@ static int zeroflash_parse_fw_image(void)
 			continue;
 
 		length = le4_to_uint(descriptor->length);
+		if (length > size - sizeof(*descriptor) - addr) {
+			LOGE(tcm_hcd->pdev->dev.parent,
+					"Area %d longer than the image file\n",
+					idx);
+			return -EINVAL;
+		}
 		content = (unsigned char *)descriptor + sizeof(*descriptor);
 		flash_addr = le4_to_uint(descriptor->flash_addr_words) * 2;
 		checksum = le4_to_uint(descriptor->checksum);
@@ -466,7 +492,9 @@ static int zeroflash_parse_fw_image(void)
 			image_info->app_config.size = length;
 			image_info->app_config.data = content;
 			image_info->app_config.flash_addr = flash_addr;
-			image_info->packrat_number = le4_to_uint(&content[14]);
+			if (length >= 18)
+				image_info->packrat_number =
+						le4_to_uint(&content[14]);
 			if (length > 33)
 				tcm_hcd->fw_version = content[33];
 			LOGD(tcm_hcd->pdev->dev.parent,
