@@ -180,6 +180,21 @@ static void __led_pwm_set(struct led_pwm_info *led_info)
 	mutex_unlock(&leds_mutex);
 }
 
+#ifdef CONFIG_TRAN_BACKLIGHT_OPT
+/* Brightness until userspace sets one, out of 4095. */
+#define TRAN_DEFAULT_LEVEL	808
+
+static int led_limit_level(int brightness)
+{
+	return brightness - brightness / 20;
+}
+#else
+static int led_limit_level(int brightness)
+{
+	return brightness;
+}
+#endif
+
 static int led_level_pwm_set(struct mtk_led_data *led_dat,
 				int brightness)
 {
@@ -190,6 +205,7 @@ static int led_level_pwm_set(struct mtk_led_data *led_dat,
 	if (brightness == led_dat->conf.level)
 		return 0;
 
+	brightness = led_limit_level(brightness);
 	led_dat->conf.level = brightness;
 	max = (1 << led_dat->conf.trans_bits) - 1;
 	duty = led_dat->info.config.pwm_period_ns;
@@ -451,6 +467,10 @@ static int mtk_leds_parse_dt(struct device *dev,
 		} else {
 			level = s_led->info.config.max_brightness;
 		}
+#ifdef CONFIG_TRAN_BACKLIGHT_OPT
+		level = min_t(int, TRAN_DEFAULT_LEVEL,
+			      s_led->info.config.max_brightness);
+#endif
 		pr_info("parse %s(%d) leds dt: %s, %s, %d, %d, %d\n",
 			s_led->conf.cdev.name, num, s_led->info.config.name,
 			s_led->info.config.default_trigger,

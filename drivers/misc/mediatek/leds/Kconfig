@@ -62,6 +62,16 @@ config LEDS_MTK_PWM
 	  To compile this driver as a module, choose 'M' here: the module
 	  will be called leds-mtk-pwm.
 
+config TRAN_BACKLIGHT_OPT
+	bool "Limit the panel backlight on Transsion boards"
+	depends on LEDS_MTK_PWM
+	help
+	  Drive the backlight with at most 95 percent of the PWM range and
+	  start with a moderate brightness instead of the maximum. This is
+	  what the vendor kernel does on these boards.
+
+	  Say Y for the Infinix X666.
+
 config LEDS_MTK_I2C
 	tristate "Mediatek i2c LED support"
 	depends on LEDS_CLASS
