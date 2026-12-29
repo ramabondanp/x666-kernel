@@ -22,6 +22,16 @@ config MTK_FLASHLIGHT_AW3644
 
 	  Say M here if you want to compile this driver as a module.
 
+config MTK_FLASHLIGHT_AW36514
+	tristate "Mediatek flashlight with driver IC (AW36514 or OCP81373)"
+	depends on MTK_FLASHLIGHT && I2C && OF
+	help
+	  This is for the Awinic AW36514 and Orient-Chip OCP81373 flashlight
+	  driver ICs used by the Infinix HOT 20 5G (X666). The driver reads
+	  the chip ID and selects the matching brightness codes.
+
+	  Say Y here if your board has one of these ICs.
+
 config MTK_FLASHLIGHT_LED191
 	tristate "Mediatek flashlight led191 gpio driver"
 	depends on MTK_FLASHLIGHT
