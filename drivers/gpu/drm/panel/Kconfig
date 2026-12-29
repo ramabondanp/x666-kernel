@@ -611,6 +611,7 @@ config DRM_PANEL_TIANMA_TD4375_VDO_120HZ
 	depends on DRM_MEDIATEK
 	depends on BACKLIGHT_CLASS_DEVICE
 	depends on I2C=y
+	depends on TOUCHSCREEN_MTK_TOUCH = "mediatek"
 	help
 	  Say Y here to support the Tianma panel with a Synaptics TD4375
 	  controller. It has a resolution of 1080x2408, runs at 60, 90 or
