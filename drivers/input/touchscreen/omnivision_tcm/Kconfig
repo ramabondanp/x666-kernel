@@ -3,7 +3,6 @@
 #
 menuconfig TOUCHSCREEN_OMNIVISION_TCM
 	tristate "Omnivision TCM touchscreen"
-	default y
 	help
 	  Say Y here if you have a Omnivision TCM touchscreen connected
 	  to your system.
@@ -15,20 +14,17 @@ menuconfig TOUCHSCREEN_OMNIVISION_TCM
 
 if TOUCHSCREEN_OMNIVISION_TCM
 
-choice
-	default TOUCHSCREEN_OMNIVISION_TCM_I2C
-	prompt "Omnivision TCM bus module"
-config TOUCHSCREEN_OMNIVISION_TCM_I2C
-	bool "I2C"
-	depends on I2C
 config TOUCHSCREEN_OMNIVISION_TCM_SPI
-	bool "SPI"
+	bool "Omnivision TCM SPI bus module"
 	depends on SPI_MASTER
-endchoice
+	help
+	  Say Y here if the controller is connected to an SPI bus.
+
+	  If unsure, say N.
 
 config TOUCHSCREEN_OMNIVISION_TCM_CORE
 	tristate "Omnivision TCM core module"
-	depends on I2C || SPI_MASTER
+	depends on SPI_MASTER
 	help
 	  Say Y here to enable core functionality.
 
@@ -36,17 +32,6 @@ config TOUCHSCREEN_OMNIVISION_TCM_CORE
 
 	  To compile this driver as a module, choose M here: the
 	  module will be called omnivision_tcm_core.
-
-config TOUCHSCREEN_OMNIVISION_TCM_TOUCH
-	tristate "Omnivision TCM touch module"
-	depends on TOUCHSCREEN_OMNIVISION_TCM_CORE
-	help
-	  Say Y here to enable support for touch reporting.
-
-	  If unsure, say N.
-
-	  To compile this driver as a module, choose M here: the
-	  module will be called omnivision_tcm_touch.
 
 config TOUCHSCREEN_OMNIVISION_TCM_DEVICE
 	tristate "Omnivision TCM device module"
@@ -58,17 +43,6 @@ config TOUCHSCREEN_OMNIVISION_TCM_DEVICE
 
 	  To compile this driver as a module, choose M here: the
 	  module will be called omnivision_tcm_device.
-
-config TOUCHSCREEN_OMNIVISION_TCM_TESTING
-	tristate "Omnivision TCM testing module"
-	depends on TOUCHSCREEN_OMNIVISION_TCM_CORE
-	help
-	  Say Y here to enable support for testing functionality.
-
-	  If unsure, say N.
-
-	  To compile this driver as a module, choose M here: the
-	  module will be called omnivision_tcm_testing.
 
 config TOUCHSCREEN_OMNIVISION_TCM_REFLASH
 	tristate "Omnivision TCM reflash module"

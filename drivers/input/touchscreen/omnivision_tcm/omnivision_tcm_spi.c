@@ -42,43 +42,6 @@ static struct ovt_tcm_bus_io bus_io;
 static struct ovt_tcm_hw_interface hw_if;
 
 static struct platform_device *ovt_tcm_spi_device;
-#ifdef CONFIG_DRM
-static struct drm_panel *active_tcm_panel;
-
-struct drm_panel *tcm_get_panel(void)
-{
-	return active_tcm_panel;
-}
-
-EXPORT_SYMBOL(tcm_get_panel);
-
-static int ovt_tcm_check_dt(struct device_node *np)
-{
-	int i;
-	int count;
-	struct device_node *node;
-	struct drm_panel *panel;
-
-	printk("%s, enter\n", __func__);
-	count = of_count_phandle_with_args(np, "panel", NULL);
-	if (count <= 0)
-		return 0;
-
-	for (i = 0; i < count; i++) {
-		node = of_parse_phandle(np, "panel", i);
-		panel = of_drm_find_panel(node);
-		of_node_put(node);
-		if (!IS_ERR(panel)) {
-			printk("%s, active_tcm_panel find ok %d\n", __func__, i);
-			active_tcm_panel = panel;
-			return 0;
-		}
-	}
-	printk("%s, find panel error exit\n", __func__);
-	return PTR_ERR(panel);
-}
-#endif
-#ifdef CONFIG_OF
 static int parse_dt(struct device *dev, struct ovt_tcm_board_data *bdata)
 {
 	int retval;
@@ -86,11 +49,6 @@ static int parse_dt(struct device *dev, struct ovt_tcm_board_data *bdata)
 	struct property *prop;
 	struct device_node *np = dev->of_node;
 	const char *name;
-#ifdef CONFIG_DRM
-	retval = ovt_tcm_check_dt(np);
-	if (retval == -EPROBE_DEFER)
-		return retval;
-#endif
 	prop = of_find_property(np, "omnivision,irq-gpio", NULL);
 	if (prop && prop->length) {
 		bdata->irq_gpio = of_get_named_gpio_flags(np,
@@ -303,7 +261,6 @@ static int parse_dt(struct device *dev, struct ovt_tcm_board_data *bdata)
 
 	return 0;
 }
-#endif
 
 static int ovt_tcm_spi_alloc_mem(struct ovt_tcm_hcd *tcm_hcd,
 		unsigned int count, unsigned int size)
@@ -615,7 +572,6 @@ static int ovt_tcm_spi_probe(struct spi_device *spi)
 		return -ENOMEM;
 	}
 
-#ifdef CONFIG_OF
 	hw_if.bdata = devm_kzalloc(&spi->dev, sizeof(*hw_if.bdata), GFP_KERNEL);
 	if (!hw_if.bdata) {
 		LOGE(&spi->dev,
@@ -623,9 +579,6 @@ static int ovt_tcm_spi_probe(struct spi_device *spi)
 		return -ENOMEM;
 	}
 	parse_dt(&spi->dev, hw_if.bdata);
-#else
-	hw_if.bdata = spi->dev.platform_data;
-#endif
 
 	switch (hw_if.bdata->spi_mode) {
 	case 0:
@@ -687,7 +640,6 @@ static const struct spi_device_id ovt_tcm_id_table[] = {
 };
 MODULE_DEVICE_TABLE(spi, ovt_tcm_id_table);
 
-#ifdef CONFIG_OF
 static struct of_device_id ovt_tcm_of_match_table[] = {
 	{
 		.compatible = "omnivision,tcm-spi",
@@ -695,9 +647,6 @@ static struct of_device_id ovt_tcm_of_match_table[] = {
 	{},
 };
 MODULE_DEVICE_TABLE(of, ovt_tcm_of_match_table);
-#else
-#define ovt_tcm_of_match_table NULL
-#endif
 
 static struct spi_driver ovt_tcm_spi_driver = {
 	.driver = {

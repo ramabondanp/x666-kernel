@@ -1068,10 +1068,6 @@ static int recovery_do_f35_recovery(void)
 		}
 	}
 
-#ifdef WATCHDOG_SW
-	tcm_hcd->update_watchdog(tcm_hcd, false);
-#endif
-
 	retval = ovt_tcm_rmi_read(tcm_hcd,
 			PDT_START_ADDR,
 			(unsigned char *)&p_entry,
@@ -1128,10 +1124,6 @@ static int recovery_do_f35_recovery(void)
 
 	if (recovery_hcd->set_up_recovery_mode)
 		return 0;
-
-#ifdef WATCHDOG_SW
-	tcm_hcd->update_watchdog(tcm_hcd, true);
-#endif
 
 	retval = tcm_hcd->enable_irq(tcm_hcd, true, NULL);
 	if (retval < 0) {
@@ -1292,13 +1284,9 @@ static struct ovt_tcm_module_cb recovery_module = {
 	.init = recovery_init,
 	.remove = recovery_remove,
 	.syncbox = NULL,
-#ifdef REPORT_NOTIFIER
-	.asyncbox = NULL,
-#endif
 	.reinit = recovery_reinit,
 	.suspend = NULL,
 	.resume = NULL,
-	.early_suspend = NULL,
 };
 
 int __init recovery_module_init(void)

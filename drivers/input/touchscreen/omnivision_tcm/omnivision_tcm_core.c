@@ -29,11 +29,8 @@
  */
 
 #include <linux/gpio.h>
-#include <linux/kthread.h>
 #include <linux/interrupt.h>
-#include <linux/regulator/consumer.h>
 #include "omnivision_tcm_core.h"
-#include "touch.h"
 
 /* #define RESET_ON_RESUME */
 
@@ -46,8 +43,6 @@
 #define MIN_READ_LENGTH 9
 
 /* #define FORCE_RUN_APPLICATION_FIRMWARE */
-
-#define NOTIFIER_PRIORITY 2
 
 #define RESPONSE_TIMEOUT_MS 3000
 
@@ -81,9 +76,6 @@
 
 
 struct ovt_tcm_hcd *g_tcm_hcd;
-#if SPEED_UP_RESUME
-static void speedup_resume(struct work_struct *work);
-#endif
 #define dynamic_config_sysfs(c_name, id) \
 static ssize_t ovt_tcm_sysfs_##c_name##_show(struct device *dev, \
 		struct device_attribute *attr, char *buf) \
@@ -160,10 +152,6 @@ SHOW_PROTOTYPE(ovt_tcm, info)
 SHOW_PROTOTYPE(ovt_tcm, info_appfw)
 STORE_PROTOTYPE(ovt_tcm, irq_en)
 STORE_PROTOTYPE(ovt_tcm, reset)
-SHOW_STORE_PROTOTYPE(ovt_tcm, ts_suspend)
-#ifdef WATCHDOG_SW
-STORE_PROTOTYPE(ovt_tcm, watchdog)
-#endif
 SHOW_STORE_PROTOTYPE(ovt_tcm, no_doze)
 SHOW_STORE_PROTOTYPE(ovt_tcm, disable_noise_mitigation)
 SHOW_STORE_PROTOTYPE(ovt_tcm, inhibit_frequency_shift)
@@ -171,9 +159,6 @@ SHOW_STORE_PROTOTYPE(ovt_tcm, requested_frequency)
 SHOW_STORE_PROTOTYPE(ovt_tcm, disable_hsync)
 SHOW_STORE_PROTOTYPE(ovt_tcm, rezero_on_exit_deep_sleep)
 SHOW_STORE_PROTOTYPE(ovt_tcm, charger_connected)
-SHOW_STORE_PROTOTYPE(ovt_tcm, roate_horizontal_level)
-SHOW_STORE_PROTOTYPE(ovt_tcm, ear_phone_connected)
-SHOW_STORE_PROTOTYPE(ovt_tcm, sensing_freq_switch)
 SHOW_STORE_PROTOTYPE(ovt_tcm, no_baseline_relaxation)
 SHOW_STORE_PROTOTYPE(ovt_tcm, in_wakeup_gesture_mode)
 SHOW_STORE_PROTOTYPE(ovt_tcm, stimulus_fingers)
@@ -187,10 +172,6 @@ static struct device_attribute *attrs[] = {
 	ATTRIFY(info_appfw),
 	ATTRIFY(irq_en),
 	ATTRIFY(reset),
-	ATTRIFY(ts_suspend),
-#ifdef WATCHDOG_SW
-	ATTRIFY(watchdog),
-#endif
 };
 
 static struct device_attribute *dynamic_config_attrs[] = {
@@ -201,9 +182,6 @@ static struct device_attribute *dynamic_config_attrs[] = {
 	ATTRIFY(disable_hsync),
 	ATTRIFY(rezero_on_exit_deep_sleep),
 	ATTRIFY(charger_connected),
-	ATTRIFY(roate_horizontal_level),
-	ATTRIFY(ear_phone_connected),
-	ATTRIFY(sensing_freq_switch),
 	ATTRIFY(no_baseline_relaxation),
 	ATTRIFY(in_wakeup_gesture_mode),
 	ATTRIFY(stimulus_fingers),
@@ -220,122 +198,6 @@ static void ovt_tcm_check_hdl(struct ovt_tcm_hcd *tcm_hcd,
 
 static int ovt_tcm_suspend(struct device *dev);
 static int ovt_tcm_resume(struct device *dev);
-
-extern struct touch_panel tp_interface;
-extern void get_hardware_info_data(enum hardware_id id, const void *data);
-static char firmware_version[18] = {'H','U','L','K','_','C','W','_','B','8','_','T','D'};
-int g_firmware_version = 0; //0old,1new,2limu,3td4160B
-EXPORT_SYMBOL(g_firmware_version);
-static char lcd_name[100];
-#define LCD_NAME_td4160b "lcd_td4160b_cw_boe_mipi_hd"
-#define LCD_NAME_NEW "lcd_td4160_cw_new_mipi_hd"
-#define LCD_NAME_OLD "lcd_td4160_cw_old_mipi_hd"
-#define LCD_NAME_LIMU "lcd_td4160_cw_mipi_hd"
-
-int g_usb_charger_connect_state = 0;
-int g_earphone_connect_state = 0;
-void switch_usb_state(int usb_state);
-void switch_headset_state(int headset_state);
-
-static int get_bootargs(char *current_mode, char *boot_param)
-{
-	struct device_node *np;
-	const char *cmd_line;
-	char *s = NULL;
-
-	int ret = 0;
-	np = of_find_node_by_path("/chosen");
-
-	if (!np) {
-		printk(KERN_ERR "Can't get the /chosen\n");
-		return -EIO;
-	}
-
-	ret = of_property_read_string(np, "bootargs", &cmd_line);
-	if (ret < 0) {
-		printk(KERN_ERR "Can't get the bootargs\n");
-		return ret;
-	}
-
-	s = strstr(cmd_line, boot_param);
-
-	if(s){
-		s += (strlen(boot_param) + 1);
-		while(*s != ' ')
-			*current_mode++ = *s++;
-		*current_mode = '\0';
-	} else {
-		printk(KERN_ERR "Read bootargs %s fail\n",boot_param);
-		return 1;
-	}
-	return 0;
-}
-
-static void ovt_get_tp_fw_ver(struct ovt_tcm_hcd *tcm_hcd)
-{
-	struct ovt_tcm_hcd *tcm_hcd_tmp = tcm_hcd;
-	char str[3] = {0};
-
-	get_hardware_info_data(HWID_CTP_DRIVER, "omnivision_tcm");
-	printk("driver_name:omnivision_tcm\n");
-
-	snprintf(str, 3,
-		"%02x", tcm_hcd_tmp->app_info.customer_config_id[15]);
-	firmware_version[13] = '0';
-	if (g_firmware_version == 0) {
-		firmware_version[14] = '1';
-	} else if (g_firmware_version == 1) {
-		firmware_version[14] = '2';
-	} else if (g_firmware_version == 3) {
-		firmware_version[14] = '6';
-	} else {
-		firmware_version[14] = '0';
-	}
-	if (tcm_hcd_tmp->app_info.customer_config_id[15] < 16) {
-		firmware_version[15] = '0';
-	} else {
-		firmware_version[15] = str[0];
-	}
-	firmware_version[16] = str[1];
-
-	get_hardware_info_data(HWID_CTP_FW_INFO, firmware_version);
-	printk("firmware_version:%s\n",firmware_version);
-}
-
-static ssize_t ovt_tcm_sysfs_ts_suspend_store(struct device *dev,
-		struct device_attribute *attr, const char *buf, size_t count)
-{
-	unsigned int input;
-	struct ovt_tcm_hcd *tcm_hcd;
-
-	tcm_hcd = g_tcm_hcd;
-
-	if (kstrtouint(buf, 10, &input))
-		return -EINVAL;
-
-	if (input == 1) {
-		ovt_tcm_suspend(&tcm_hcd->pdev->dev);
-	}
-	else if (input == 0) {
-		ovt_tcm_resume(&tcm_hcd->pdev->dev);
-	}
-	else {
-		return -EINVAL;
-	}
-	return count;
-}
-
-static ssize_t ovt_tcm_sysfs_ts_suspend_show(struct device *dev,
-		struct device_attribute *attr, char *buf)
-{
-	struct ovt_tcm_hcd *tcm_hcd;
-
-	tcm_hcd = g_tcm_hcd;
-
-	return sprintf(buf, "%s\n",
-		tcm_hcd->in_suspend ? "true" : "false");
-}
-
 
 static ssize_t ovt_tcm_sysfs_info_show(struct device *dev,
 		struct device_attribute *attr, char *buf)
@@ -748,32 +610,6 @@ exit:
 	return retval;
 }
 
-#ifdef WATCHDOG_SW
-static ssize_t ovt_tcm_sysfs_watchdog_store(struct device *dev,
-		struct device_attribute *attr, const char *buf, size_t count)
-{
-	unsigned int input;
-	struct ovt_tcm_hcd *tcm_hcd;
-
-	tcm_hcd = g_tcm_hcd;
-
-	if (sscanf(buf, "%u", &input) != 1)
-		return -EINVAL;
-
-	if (input != 0 && input != 1)
-		return -EINVAL;
-
-	mutex_lock(&tcm_hcd->extif_mutex);
-
-	tcm_hcd->watchdog.run = input;
-	tcm_hcd->update_watchdog(tcm_hcd, input);
-
-	mutex_unlock(&tcm_hcd->extif_mutex);
-
-	return count;
-}
-#endif
-
 dynamic_config_sysfs(no_doze, DC_NO_DOZE)
 
 dynamic_config_sysfs(disable_noise_mitigation, DC_DISABLE_NOISE_MITIGATION)
@@ -787,12 +623,6 @@ dynamic_config_sysfs(disable_hsync, DC_DISABLE_HSYNC)
 dynamic_config_sysfs(rezero_on_exit_deep_sleep, DC_REZERO_ON_EXIT_DEEP_SLEEP)
 
 dynamic_config_sysfs(charger_connected, DC_CHARGER_CONNECTED)
-
-dynamic_config_sysfs(roate_horizontal_level, DC_ENABLE_ROATE_HORIZONTAL_LEVEL)
-
-dynamic_config_sysfs(ear_phone_connected, DC_ENABLE_EAR_PHONE)
-
-dynamic_config_sysfs(sensing_freq_switch, DC_SENSING_FREQ)
 
 dynamic_config_sysfs(no_baseline_relaxation, DC_NO_BASELINE_RELAXATION)
 
@@ -884,53 +714,6 @@ static void ovt_tcm_module_work(struct work_struct *work)
 }
 
 
-#ifdef REPORT_NOTIFIER
-/**
- * ovt_tcm_report_notifier() - notify occurrence of report received from device
- *
- * @data: handle of core module
- *
- * The occurrence of the report generated by the device is forwarded to the
- * asynchronous inbox of each registered application module.
- */
-static int ovt_tcm_report_notifier(void *data)
-{
-	struct sched_param param = { .sched_priority = NOTIFIER_PRIORITY };
-	struct ovt_tcm_module_handler *mod_handler;
-	struct ovt_tcm_hcd *tcm_hcd = data;
-
-	sched_setscheduler(current, SCHED_RR, &param);
-
-	set_current_state(TASK_INTERRUPTIBLE);
-
-	while (!kthread_should_stop()) {
-		schedule();
-
-		if (kthread_should_stop())
-			break;
-
-		set_current_state(TASK_RUNNING);
-
-		mutex_lock(&mod_pool.mutex);
-
-		if (!list_empty(&mod_pool.list)) {
-			list_for_each_entry(mod_handler, &mod_pool.list, link) {
-				if (!mod_handler->insert &&
-						!mod_handler->detach &&
-						(mod_handler->mod_cb->asyncbox))
-					mod_handler->mod_cb->asyncbox(tcm_hcd);
-			}
-		}
-
-		mutex_unlock(&mod_pool.mutex);
-
-		set_current_state(TASK_INTERRUPTIBLE);
-	};
-
-	return 0;
-}
-#endif
-
 /**
  * ovt_tcm_dispatch_report() - dispatch report received from device
  *
@@ -1011,10 +794,6 @@ static void ovt_tcm_dispatch_report(struct ovt_tcm_hcd *tcm_hcd)
 
 	UNLOCK_BUFFER(tcm_hcd->report.buffer);
 	UNLOCK_BUFFER(tcm_hcd->in);
-
-#ifdef REPORT_NOTIFIER
-	wake_up_process(tcm_hcd->notifier_thread);
-#endif
 
 	return;
 }
@@ -1170,20 +949,6 @@ static void ovt_tcm_dispatch_message(struct ovt_tcm_hcd *tcm_hcd)
 			}
 			return;
 		}
-
-#ifdef FORCE_RUN_APPLICATION_FIRMWARE
-		if (IS_NOT_FW_MODE(tcm_hcd->id_info.mode) &&
-				!mutex_is_locked(&tcm_hcd->reset_mutex)) {
-
-			if (atomic_read(&tcm_hcd->helper.task) == HELP_NONE) {
-				atomic_set(&tcm_hcd->helper.task,
-						HELP_RUN_APPLICATION_FIRMWARE);
-				queue_work(tcm_hcd->helper.workqueue,
-						&tcm_hcd->helper.work);
-				return;
-			}
-		}
-#endif
 
 		/* To avoid the identify report dispatching during the HDL. */
 		if (atomic_read(&tcm_hcd->host_downloading)) {
@@ -1660,19 +1425,12 @@ retry:
 
 	total_length = MESSAGE_HEADER_SIZE + tcm_hcd->payload_length + 1;
 
-#ifdef PREDICTIVE_READING
 	if (total_length <= tcm_hcd->read_length) {
 		goto check_padding;
 	} else if (total_length - 1 == tcm_hcd->read_length) {
 		tcm_hcd->in.buf[total_length - 1] = MESSAGE_PADDING;
 		goto check_padding;
 	}
-#else
-	if (tcm_hcd->payload_length == 0) {
-		tcm_hcd->in.buf[total_length - 1] = MESSAGE_PADDING;
-		goto check_padding;
-	}
-#endif
 
 	UNLOCK_BUFFER(tcm_hcd->in);
 
@@ -1705,12 +1463,10 @@ check_padding:
 	UNLOCK_BUFFER(tcm_hcd->in);
 	mutex_unlock(&tcm_hcd->rw_ctrl_mutex);
 
-#ifdef PREDICTIVE_READING
 	total_length = MAX(total_length, MIN_READ_LENGTH);
 	tcm_hcd->read_length = MIN(total_length, tcm_hcd->rd_chunk_size);
 	if (tcm_hcd->rd_chunk_size == 0)
 		tcm_hcd->read_length = total_length;
-#endif
 	if (tcm_hcd->is_detected)
 		ovt_tcm_dispatch_message(tcm_hcd);
 
@@ -2021,76 +1777,6 @@ static void ovt_tcm_check_hdl(struct ovt_tcm_hcd *tcm_hcd, unsigned char id)
 	return;
 }
 
-#ifdef WATCHDOG_SW
-static void ovt_tcm_update_watchdog(struct ovt_tcm_hcd *tcm_hcd, bool en)
-{
-	cancel_delayed_work_sync(&tcm_hcd->watchdog.work);
-	flush_workqueue(tcm_hcd->watchdog.workqueue);
-
-	if (!tcm_hcd->watchdog.run) {
-		tcm_hcd->watchdog.count = 0;
-		return;
-	}
-
-	if (en) {
-		queue_delayed_work(tcm_hcd->watchdog.workqueue,
-				&tcm_hcd->watchdog.work,
-				msecs_to_jiffies(WATCHDOG_DELAY_MS));
-	} else {
-		tcm_hcd->watchdog.count = 0;
-	}
-
-	return;
-}
-
-static void ovt_tcm_watchdog_work(struct work_struct *work)
-{
-	int retval;
-	unsigned char marker;
-	struct delayed_work *delayed_work =
-			container_of(work, struct delayed_work, work);
-	struct ovt_tcm_watchdog *watchdog =
-			container_of(delayed_work, struct ovt_tcm_watchdog,
-			work);
-	struct ovt_tcm_hcd *tcm_hcd =
-			container_of(watchdog, struct ovt_tcm_hcd, watchdog);
-
-	if (mutex_is_locked(&tcm_hcd->rw_ctrl_mutex))
-		goto exit;
-
-	mutex_lock(&tcm_hcd->rw_ctrl_mutex);
-
-	retval = ovt_tcm_read(tcm_hcd,
-			&marker,
-			1);
-
-	mutex_unlock(&tcm_hcd->rw_ctrl_mutex);
-
-	if (retval < 0 || marker != MESSAGE_MARKER) {
-		LOGE(tcm_hcd->pdev->dev.parent,
-				"Failed to read from device\n");
-
-		tcm_hcd->watchdog.count++;
-
-		if (tcm_hcd->watchdog.count >= WATCHDOG_TRIGGER_COUNT) {
-			retval = tcm_hcd->reset_n_reinit(tcm_hcd, true, false);
-			if (retval < 0) {
-				LOGE(tcm_hcd->pdev->dev.parent,
-						"Failed to do reset and reinit\n");
-			}
-			tcm_hcd->watchdog.count = 0;
-		}
-	}
-
-exit:
-	queue_delayed_work(tcm_hcd->watchdog.workqueue,
-			&tcm_hcd->watchdog.work,
-			msecs_to_jiffies(WATCHDOG_DELAY_MS));
-
-	return;
-}
-#endif
-
 static void ovt_tcm_polling_work(struct work_struct *work)
 {
 	int retval;
@@ -2197,13 +1883,6 @@ static int ovt_tcm_enable_irq(struct ovt_tcm_hcd *tcm_hcd, bool en, bool ns)
 
 queue_polling_work:
 		if (retval < 0) {
-#ifdef FALL_BACK_ON_POLLING
-			queue_delayed_work(tcm_hcd->polling_workqueue,
-					&tcm_hcd->polling_work,
-					msecs_to_jiffies(POLLING_DELAY_MS));
-			tcm_hcd->do_polling = true;
-			retval = 0;
-#endif
 		}
 
 		if (retval < 0)
@@ -2245,197 +1924,6 @@ exit:
 		tcm_hcd->irq_enabled = en;
 
 	mutex_unlock(&tcm_hcd->irq_en_mutex);
-
-	return retval;
-}
-
-static int ovt_tcm_set_gpio(struct ovt_tcm_hcd *tcm_hcd, int gpio,
-		bool config, int dir, int state)
-{
-	int retval;
-	char label[16];
-
-	if (config) {
-		retval = snprintf(label, 16, "tcm_gpio_%d\n", gpio);
-		if (retval < 0) {
-			LOGE(tcm_hcd->pdev->dev.parent,
-					"Failed to set GPIO label\n");
-			return retval;
-		}
-
-		retval = gpio_request(gpio, label);
-		if (retval < 0) {
-			LOGE(tcm_hcd->pdev->dev.parent,
-					"Failed to request GPIO %d\n",
-					gpio);
-			return retval;
-		}
-
-		if (dir == 0)
-			retval = gpio_direction_input(gpio);
-		else
-			retval = gpio_direction_output(gpio, state);
-		if (retval < 0) {
-			LOGE(tcm_hcd->pdev->dev.parent,
-					"Failed to set GPIO %d direction\n",
-					gpio);
-			return retval;
-		}
-	} else {
-		gpio_free(gpio);
-	}
-
-	return 0;
-}
-
-static int ovt_tcm_config_gpio(struct ovt_tcm_hcd *tcm_hcd)
-{
-	int retval;
-	const struct ovt_tcm_board_data *bdata = tcm_hcd->hw_if->bdata;
-
-	if (bdata->irq_gpio >= 0) {
-		retval = ovt_tcm_set_gpio(tcm_hcd, bdata->irq_gpio,
-				true, 0, 0);
-		if (retval < 0) {
-			LOGE(tcm_hcd->pdev->dev.parent,
-					"Failed to configure interrupt GPIO\n");
-			goto err_set_gpio_irq;
-		}
-	}
-
-	if (bdata->power_gpio >= 0) {
-		retval = ovt_tcm_set_gpio(tcm_hcd, bdata->power_gpio,
-				true, 1, !bdata->power_on_state);
-		if (retval < 0) {
-			LOGE(tcm_hcd->pdev->dev.parent,
-					"Failed to configure power GPIO\n");
-			goto err_set_gpio_power;
-		}
-	}
-
-	if (bdata->reset_gpio >= 0) {
-		retval = ovt_tcm_set_gpio(tcm_hcd, bdata->reset_gpio,
-				true, 1, !bdata->reset_on_state);
-		if (retval < 0) {
-			LOGE(tcm_hcd->pdev->dev.parent,
-					"Failed to configure reset GPIO\n");
-			goto err_set_gpio_reset;
-		}
-	}
-
-	if (bdata->power_gpio >= 0) {
-		gpio_set_value(bdata->power_gpio, bdata->power_on_state);
-		msleep(bdata->power_delay_ms);
-	}
-
-	if (bdata->reset_gpio >= 0) {
-		gpio_set_value(bdata->reset_gpio, bdata->reset_on_state);
-		msleep(bdata->reset_active_ms);
-		gpio_set_value(bdata->reset_gpio, !bdata->reset_on_state);
-		msleep(bdata->reset_delay_ms);
-	}
-
-	return 0;
-
-err_set_gpio_reset:
-	if (bdata->power_gpio >= 0)
-		ovt_tcm_set_gpio(tcm_hcd, bdata->power_gpio, false, 0, 0);
-
-err_set_gpio_power:
-	if (bdata->irq_gpio >= 0)
-		ovt_tcm_set_gpio(tcm_hcd, bdata->irq_gpio, false, 0, 0);
-
-err_set_gpio_irq:
-	return retval;
-}
-
-static int ovt_tcm_enable_regulator(struct ovt_tcm_hcd *tcm_hcd, bool en)
-{
-	int retval;
-	const struct ovt_tcm_board_data *bdata = tcm_hcd->hw_if->bdata;
-
-	if (!en) {
-		retval = 0;
-		goto disable_pwr_reg;
-	}
-
-	if (tcm_hcd->bus_reg) {
-		retval = regulator_enable(tcm_hcd->bus_reg);
-		if (retval < 0) {
-			LOGE(tcm_hcd->pdev->dev.parent,
-					"Failed to enable bus regulator\n");
-			goto exit;
-		}
-	}
-
-	if (tcm_hcd->pwr_reg) {
-		retval = regulator_enable(tcm_hcd->pwr_reg);
-		if (retval < 0) {
-			LOGE(tcm_hcd->pdev->dev.parent,
-					"Failed to enable power regulator\n");
-			goto disable_bus_reg;
-		}
-		msleep(bdata->power_delay_ms);
-	}
-
-	return 0;
-
-disable_pwr_reg:
-	if (tcm_hcd->pwr_reg)
-		regulator_disable(tcm_hcd->pwr_reg);
-
-disable_bus_reg:
-	if (tcm_hcd->bus_reg)
-		regulator_disable(tcm_hcd->bus_reg);
-
-exit:
-	return retval;
-}
-
-static int ovt_tcm_get_regulator(struct ovt_tcm_hcd *tcm_hcd, bool get)
-{
-	int retval;
-	const struct ovt_tcm_board_data *bdata = tcm_hcd->hw_if->bdata;
-
-	if (!get) {
-		retval = 0;
-		goto regulator_put;
-	}
-
-	if (bdata->bus_reg_name != NULL && *bdata->bus_reg_name != 0) {
-		tcm_hcd->bus_reg = regulator_get(tcm_hcd->pdev->dev.parent,
-				bdata->bus_reg_name);
-		if (IS_ERR(tcm_hcd->bus_reg)) {
-			LOGE(tcm_hcd->pdev->dev.parent,
-					"Failed to get bus regulator\n");
-			retval = PTR_ERR(tcm_hcd->bus_reg);
-			goto regulator_put;
-		}
-	}
-
-	if (bdata->pwr_reg_name != NULL && *bdata->pwr_reg_name != 0) {
-		tcm_hcd->pwr_reg = regulator_get(tcm_hcd->pdev->dev.parent,
-				bdata->pwr_reg_name);
-		if (IS_ERR(tcm_hcd->pwr_reg)) {
-			LOGE(tcm_hcd->pdev->dev.parent,
-					"Failed to get power regulator\n");
-			retval = PTR_ERR(tcm_hcd->pwr_reg);
-			goto regulator_put;
-		}
-	}
-
-	return 0;
-
-regulator_put:
-	if (tcm_hcd->bus_reg) {
-		regulator_put(tcm_hcd->bus_reg);
-		tcm_hcd->bus_reg = NULL;
-	}
-
-	if (tcm_hcd->pwr_reg) {
-		regulator_put(tcm_hcd->pwr_reg);
-		tcm_hcd->pwr_reg = NULL;
-	}
 
 	return retval;
 }
@@ -2675,9 +2163,6 @@ get_info:
 					"Failed to get application info\n");
 			goto exit;
 		}
-		ovt_get_tp_fw_ver(tcm_hcd);
-		LOGN(tcm_hcd->pdev->dev.parent,
-				"get tp fw version\n");
 		break;
 	case MODE_BOOTLOADER:
 	case MODE_TDDI_BOOTLOADER:
@@ -2899,10 +2384,6 @@ static int ovt_tcm_switch_mode(struct ovt_tcm_hcd *tcm_hcd,
 
 	mutex_lock(&tcm_hcd->reset_mutex);
 
-#ifdef WATCHDOG_SW
-	tcm_hcd->update_watchdog(tcm_hcd, false);
-#endif
-
 	switch (mode) {
 	case FW_MODE_BOOTLOADER:
 		retval = ovt_tcm_run_bootloader_firmware(tcm_hcd);
@@ -2938,9 +2419,6 @@ static int ovt_tcm_switch_mode(struct ovt_tcm_hcd *tcm_hcd,
 	retval = 0;
 
 exit:
-#ifdef WATCHDOG_SW
-	tcm_hcd->update_watchdog(tcm_hcd, true);
-#endif
 
 	mutex_unlock(&tcm_hcd->reset_mutex);
 
@@ -3032,106 +2510,6 @@ exit:
 	kfree(resp_buf);
 
 	return retval;
-}
-
-int ovt_tcm_usb_set_charger(struct ovt_tcm_hcd *tcm_hcd, bool is_connect)
-{
-	int retval = 0;
-	if ((!tcm_hcd) || (tcm_hcd->ovt_tcm_driver_removing)) {
-		printk("tcm shutdown, do not set charger\n");
-		return 0;
-	}
-
-	if (IS_NOT_FW_MODE(tcm_hcd->id_info.mode) || tcm_hcd->in_suspend || atomic_read(&tcm_hcd->host_downloading)) {
-		//just set flag, write to fw when fw download done
-	} else {
-		retval = ovt_tcm_set_dynamic_config(tcm_hcd, DC_CHARGER_CONNECTED, is_connect ? 1 : 0);
-		if (retval != 0) {
-			LOGE(tcm_hcd->pdev->dev.parent,"Failed to set charger connect command\n");
-		} else {
-			LOGN(tcm_hcd->pdev->dev.parent,"success to set charger connect command\n");
-		}
-	}
-	g_usb_charger_connect_state = is_connect ? 1 : 0;
-	return retval;
-}
-
-int ovt_tcm_set_earphone_mode(struct ovt_tcm_hcd *tcm_hcd, bool is_connect)
-{
-	int retval = 0;
-	if ((!tcm_hcd) || (tcm_hcd->ovt_tcm_driver_removing)) {
-		printk("tcm shutdown, do not set earphone mode\n");
-		return 0;
-	}
-
-	if (IS_NOT_FW_MODE(tcm_hcd->id_info.mode) || tcm_hcd->in_suspend || atomic_read(&tcm_hcd->host_downloading)) {
-		//just set flag, write to fw when fw download done
-	} else {
-		retval = ovt_tcm_set_dynamic_config(tcm_hcd, DC_ENABLE_EAR_PHONE, is_connect ? 1 : 0);
-		if (retval != 0) {
-			LOGE(tcm_hcd->pdev->dev.parent,"Failed to set earphone connect command\n");
-		} else {
-			LOGN(tcm_hcd->pdev->dev.parent,"success to set earphone connect command\n");
-		}
-	}
-	g_earphone_connect_state = is_connect ? 1 : 0;
-	return retval;
-}
-
-void switch_usb_state(int usb_state)
-{
-	struct ovt_tcm_hcd *tcm_hcd;
-	tcm_hcd = g_tcm_hcd;
-	if (usb_state == 0) {
-		ovt_tcm_usb_set_charger(tcm_hcd, false);
-	} else if (usb_state == 1) {
-		ovt_tcm_usb_set_charger(tcm_hcd, true);
-	}
-}
-EXPORT_SYMBOL(switch_usb_state);
-
-void switch_headset_state(int headset_state)
-{
-	struct ovt_tcm_hcd *tcm_hcd;
-	tcm_hcd = g_tcm_hcd;
-	if (headset_state == 0) {
-		ovt_tcm_set_earphone_mode(tcm_hcd, false);
-	} else if (headset_state == 1) {
-		ovt_tcm_set_earphone_mode(tcm_hcd, true);
-	}
-}
-EXPORT_SYMBOL(switch_headset_state);
-
-static void ovt_tcm_reinit_func_when_hdl_done(void)
-{
-	int retval = 0;
-	struct ovt_tcm_hcd *tcm_hcd = g_tcm_hcd;
-	//hdl done here, do some init
-	if (g_usb_charger_connect_state) {
-		//default is not connected state, no need to set false
-		retval = ovt_tcm_set_dynamic_config(tcm_hcd, DC_CHARGER_CONNECTED, 1);
-		if (retval != 0) {
-			LOGE(tcm_hcd->pdev->dev.parent,"Failed to set charger connect command\n");
-		}
-	}
-	// if (tcm_hcd->func_face_detect_en) {
-	// 	retval = ovt_tcm_set_dynamic_config(tcm_hcd, DC_ENABLE_FACE, 1);
-	// 	if (retval != 0) {
-	// 		LOGE(tcm_hcd->pdev->dev.parent,"Failed to set face detect enable command\n");
-	// 	}
-	// }
-	if (g_earphone_connect_state) {
-		retval = ovt_tcm_set_dynamic_config(tcm_hcd, DC_ENABLE_EAR_PHONE, 1);
-		if (retval != 0) {
-			LOGE(tcm_hcd->pdev->dev.parent,"Failed to set ear phone connected command\n");
-		}
-	}
-	// if (tcm_hcd->func_roate_horizontal_level_en) {
-	// 	retval = ovt_tcm_set_dynamic_config(tcm_hcd, DC_ENABLE_ROATE_HORIZONTAL_LEVEL, 1);
-	// 	if (retval != 0) {
-	// 		LOGE(tcm_hcd->pdev->dev.parent,"Failed to set ear phone connected command\n");
-	// 	}
-	// }
 }
 
 static int ovt_tcm_get_data_location(struct ovt_tcm_hcd *tcm_hcd,
@@ -3276,11 +2654,6 @@ static int ovt_tcm_reset_and_reinit(struct ovt_tcm_hcd *tcm_hcd,
 
 	mutex_lock(&tcm_hcd->reset_mutex);
 
-#ifdef WATCHDOG_SW
-	if (update_wd)
-		tcm_hcd->update_watchdog(tcm_hcd, false);
-#endif
-
 	if (hw) {
 		if (bdata->reset_gpio < 0) {
 			LOGE(tcm_hcd->pdev->dev.parent,
@@ -3313,10 +2686,6 @@ static int ovt_tcm_reset_and_reinit(struct ovt_tcm_hcd *tcm_hcd,
 			return retval;
 		}
 
-#ifdef WATCHDOG_SW
-		if (update_wd)
-			tcm_hcd->update_watchdog(tcm_hcd, true);
-#endif
 		return 0;
 	}
 
@@ -3414,10 +2783,6 @@ dispatch_reinit:
 	retval = 0;
 
 exit:
-#ifdef WATCHDOG_SW
-	if (update_wd)
-		tcm_hcd->update_watchdog(tcm_hcd, true);
-#endif
 
 	mutex_unlock(&tcm_hcd->reset_mutex);
 
@@ -3484,17 +2849,11 @@ static void ovt_tcm_helper_work(struct work_struct *work)
 	case HELP_RUN_APPLICATION_FIRMWARE:
 		mutex_lock(&tcm_hcd->reset_mutex);
 
-#ifdef WATCHDOG_SW
-		tcm_hcd->update_watchdog(tcm_hcd, false);
-#endif
 		retval = ovt_tcm_run_application_firmware(tcm_hcd);
 		if (retval < 0) {
 			LOGE(tcm_hcd->pdev->dev.parent,
 					"Failed to switch to application mode\n");
 		}
-#ifdef WATCHDOG_SW
-		tcm_hcd->update_watchdog(tcm_hcd, true);
-#endif
 		mutex_unlock(&tcm_hcd->reset_mutex);
 		break;
 
@@ -3521,7 +2880,6 @@ static void ovt_tcm_helper_work(struct work_struct *work)
 			mutex_unlock(&tcm_hcd->reset_mutex);
 			break;
 		}
-		ovt_tcm_reinit_func_when_hdl_done();
 		mutex_lock(&mod_pool.mutex);
 		if (!list_empty(&mod_pool.list)) {
 			list_for_each_entry(mod_handler, &mod_pool.list, link) {
@@ -3558,14 +2916,8 @@ static void ovt_tcm_helper_work(struct work_struct *work)
 	return;
 }
 
-#if defined(CONFIG_PM) || defined(CONFIG_DRM) || defined(CONFIG_FB)
 static int ovt_tcm_resume(struct device *dev)
 {
-#if SPEED_UP_RESUME
-	struct ovt_tcm_hcd *tcm_hcd = dev_get_drvdata(dev);
-	queue_work(tcm_hcd->speed_up_resume_workqueue, &tcm_hcd->speed_up_work);
-	return 0;
-#else
 	int retval;
 	struct ovt_tcm_module_handler *mod_handler;
 	struct ovt_tcm_hcd *tcm_hcd = dev_get_drvdata(dev);
@@ -3586,10 +2938,6 @@ static int ovt_tcm_resume(struct device *dev)
 		if (!tcm_hcd->wakeup_gesture_enabled)
 			tcm_hcd->enable_irq(tcm_hcd, true, NULL);
 
-#ifdef RESET_ON_RESUME
-		msleep(RESET_ON_RESUME_DELAY_MS);
-		goto do_reset;
-#endif
 	}
 
 	if (IS_NOT_FW_MODE(tcm_hcd->id_info.mode) ||
@@ -3635,10 +2983,6 @@ do_reset:
 
 mod_resume:
 	touch_resume(tcm_hcd);
-
-#ifdef WATCHDOG_SW
-	tcm_hcd->update_watchdog(tcm_hcd, true);
-#endif
 
 	mutex_lock(&mod_pool.mutex);
 
@@ -3659,110 +3003,7 @@ exit:
 	tcm_hcd->in_suspend = false;
 
 	return retval;
-#endif
 }
-#if SPEED_UP_RESUME
-static void speedup_resume(struct work_struct *work)
-{
-	struct ovt_tcm_hcd *tcm_hcd = container_of(work, struct ovt_tcm_hcd, speed_up_work);
-
-	int retval;
-	struct ovt_tcm_module_handler *mod_handler;
-
-
-	LOGN(tcm_hcd->pdev->dev.parent,"speed up resume enter\n");
-	if (!tcm_hcd->in_suspend  || tcm_hcd->ovt_tcm_driver_removing)
-		return;
-
-	if (tcm_hcd->in_hdl_mode) {
-		tcm_hcd->enable_irq(tcm_hcd, true, NULL);
-		retval = ovt_tcm_wait_hdl(tcm_hcd);
-		if (retval < 0) {
-			LOGE(tcm_hcd->pdev->dev.parent,
-					"Failed to wait for completion of host download\n");
-			goto exit;
-		}
-		goto mod_resume;
-	} else {
-		if (!tcm_hcd->wakeup_gesture_enabled)
-			tcm_hcd->enable_irq(tcm_hcd, true, NULL);
-
-#ifdef RESET_ON_RESUME
-		msleep(RESET_ON_RESUME_DELAY_MS);
-		goto do_reset;
-#endif
-	}
-
-	if (IS_NOT_FW_MODE(tcm_hcd->id_info.mode) ||
-			tcm_hcd->app_status != APP_STATUS_OK) {
-		LOGN(tcm_hcd->pdev->dev.parent,
-				"Identifying mode = 0x%02x\n",
-				tcm_hcd->id_info.mode);
-		goto do_reset;
-	}
-
-	retval = tcm_hcd->sleep(tcm_hcd, false);
-	if (retval < 0) {
-		LOGE(tcm_hcd->pdev->dev.parent,
-				"Failed to exit deep sleep\n");
-		goto exit;
-	}
-
-	retval = ovt_tcm_rezero(tcm_hcd);
-	if (retval < 0) {
-		LOGE(tcm_hcd->pdev->dev.parent,
-				"Failed to rezero\n");
-		goto exit;
-	}
-
-	goto mod_resume;
-
-do_reset:
-	retval = tcm_hcd->reset_n_reinit(tcm_hcd, false, true);
-	if (retval < 0) {
-		LOGE(tcm_hcd->pdev->dev.parent,
-				"Failed to do reset and reinit\n");
-		goto exit;
-	}
-
-	if (IS_NOT_FW_MODE(tcm_hcd->id_info.mode) ||
-			tcm_hcd->app_status != APP_STATUS_OK) {
-		LOGN(tcm_hcd->pdev->dev.parent,
-				"Identifying mode = 0x%02x\n",
-				tcm_hcd->id_info.mode);
-		retval = 0;
-		goto exit;
-	}
-
-mod_resume:
-	touch_resume(tcm_hcd);
-
-#ifdef WATCHDOG_SW
-	tcm_hcd->update_watchdog(tcm_hcd, true);
-#endif
-
-	mutex_lock(&mod_pool.mutex);
-
-	if (!list_empty(&mod_pool.list)) {
-		list_for_each_entry(mod_handler, &mod_pool.list, link) {
-			if (!mod_handler->insert &&
-					!mod_handler->detach &&
-					(mod_handler->mod_cb->resume))
-				mod_handler->mod_cb->resume(tcm_hcd);
-		}
-	}
-
-	mutex_unlock(&mod_pool.mutex);
-
-	retval = 0;
-
-exit:
-	tcm_hcd->in_suspend = false;
-
-	LOGN(tcm_hcd->pdev->dev.parent,"speed up resume end\n");
-	return;
-}
-#endif
 static int ovt_tcm_suspend(struct device *dev)
 {
 	struct ovt_tcm_module_handler *mod_handler;
@@ -3793,221 +3034,6 @@ static int ovt_tcm_suspend(struct device *dev)
 
 	return 0;
 }
-#endif
-#ifdef CONFIG_DRM
-static int ovt_tcm_early_suspend(struct device *dev)
-{
-	int retval;
-	struct ovt_tcm_module_handler *mod_handler;
-	struct ovt_tcm_hcd *tcm_hcd = dev_get_drvdata(dev);
-
-	if (tcm_hcd->in_suspend  || tcm_hcd->ovt_tcm_driver_removing)
-		return 0;
-
-#ifdef WATCHDOG_SW
-	tcm_hcd->update_watchdog(tcm_hcd, false);
-#endif
-
-	if (IS_NOT_FW_MODE(tcm_hcd->id_info.mode) ||
-			tcm_hcd->app_status != APP_STATUS_OK) {
-		LOGN(tcm_hcd->pdev->dev.parent,
-				"Identifying mode = 0x%02x\n",
-				tcm_hcd->id_info.mode);
-		return 0;
-	}
-
-	if (!tcm_hcd->wakeup_gesture_enabled) {
-		retval = tcm_hcd->sleep(tcm_hcd, true);
-		if (retval < 0) {
-			LOGE(tcm_hcd->pdev->dev.parent,
-					"Failed to enter deep sleep\n");
-			return retval;
-		}
-	}
-
-	touch_early_suspend(tcm_hcd);
-
-	mutex_lock(&mod_pool.mutex);
-
-	if (!list_empty(&mod_pool.list)) {
-		list_for_each_entry(mod_handler, &mod_pool.list, link) {
-			if (!mod_handler->insert &&
-					!mod_handler->detach &&
-					(mod_handler->mod_cb->early_suspend))
-				mod_handler->mod_cb->early_suspend(tcm_hcd);
-		}
-	}
-
-	mutex_unlock(&mod_pool.mutex);
-
-	return 0;
-}
-
-static int ovt_tcm_fb_notifier_cb(struct notifier_block *nb,
-		unsigned long action, void *data)
-{
-	int retval;
-	int *transition;
-	struct drm_panel_notifier *evdata = data;
-	struct ovt_tcm_hcd *tcm_hcd =
-			container_of(nb, struct ovt_tcm_hcd, fb_notifier);
-
-	if (!evdata)
-		return 0;
-	retval = 0;
-
-	transition = (int *)evdata->data;
-
-	if (evdata && evdata->data && tcm_hcd) {
-		transition = evdata->data;
-
-		if (atomic_read(&tcm_hcd->firmware_flashing) &&
-				*transition == DRM_PANEL_BLANK_POWERDOWN) {
-
-			retval = wait_event_interruptible_timeout(
-				tcm_hcd->reflash_wq,
-				!atomic_read(&tcm_hcd->firmware_flashing),
-				msecs_to_jiffies(RESPONSE_TIMEOUT_MS)
-				);
-			if (retval == 0) {
-				LOGE(tcm_hcd->pdev->dev.parent,
-						"Timed out waiting for completion of flashing firmware\n");
-				atomic_set(&tcm_hcd->firmware_flashing, 0);
-				return -EIO;
-			} else {
-				retval = 0;
-			}
-		}
-
-		if (action == DRM_PANEL_EARLY_EVENT_BLANK &&
-				*transition == DRM_PANEL_BLANK_POWERDOWN)
-			retval = ovt_tcm_early_suspend(&tcm_hcd->pdev->dev);
-		else if (action == DRM_PANEL_EVENT_BLANK) {
-			if (*transition == DRM_PANEL_BLANK_POWERDOWN) {
-				retval = ovt_tcm_suspend(&tcm_hcd->pdev->dev);
-				tcm_hcd->fb_ready = 0;
-			} else if (*transition == DRM_PANEL_BLANK_UNBLANK) {
-#ifndef RESUME_EARLY_UNBLANK
-				retval = ovt_tcm_resume(&tcm_hcd->pdev->dev);
-				tcm_hcd->fb_ready++;
-#endif
-			}
-		} else if (action == DRM_PANEL_EARLY_EVENT_BLANK &&
-				*transition == DRM_PANEL_BLANK_UNBLANK) {
-#ifdef RESUME_EARLY_UNBLANK
-				retval = ovt_tcm_resume(&tcm_hcd->pdev->dev);
-				tcm_hcd->fb_ready++;
-#endif
-		}
-	}
-
-	return 0;
-}
-#elif CONFIG_FB
-static int ovt_tcm_early_suspend(struct device *dev)
-{
-	int retval;
-	struct ovt_tcm_module_handler *mod_handler;
-	struct ovt_tcm_hcd *tcm_hcd = dev_get_drvdata(dev);
-
-	if (tcm_hcd->in_suspend  || tcm_hcd->ovt_tcm_driver_removing)
-		return 0;
-
-#ifdef WATCHDOG_SW
-	tcm_hcd->update_watchdog(tcm_hcd, false);
-#endif
-
-	if (IS_NOT_FW_MODE(tcm_hcd->id_info.mode) ||
-			tcm_hcd->app_status != APP_STATUS_OK) {
-		LOGN(tcm_hcd->pdev->dev.parent,
-				"Identifying mode = 0x%02x\n",
-				tcm_hcd->id_info.mode);
-		return 0;
-	}
-
-	if (!tcm_hcd->wakeup_gesture_enabled) {
-		retval = tcm_hcd->sleep(tcm_hcd, true);
-		if (retval < 0) {
-			LOGE(tcm_hcd->pdev->dev.parent,
-					"Failed to enter deep sleep\n");
-			return retval;
-		}
-	}
-
-	touch_early_suspend(tcm_hcd);
-
-	mutex_lock(&mod_pool.mutex);
-
-	if (!list_empty(&mod_pool.list)) {
-		list_for_each_entry(mod_handler, &mod_pool.list, link) {
-			if (!mod_handler->insert &&
-					!mod_handler->detach &&
-					(mod_handler->mod_cb->early_suspend))
-				mod_handler->mod_cb->early_suspend(tcm_hcd);
-		}
-	}
-
-	mutex_unlock(&mod_pool.mutex);
-
-	return 0;
-}
-
-static int ovt_tcm_fb_notifier_cb(struct notifier_block *nb,
-		unsigned long action, void *data)
-{
-	int retval;
-	int *transition;
-	struct fb_event *evdata = data;
-	struct ovt_tcm_hcd *tcm_hcd =
-			container_of(nb, struct ovt_tcm_hcd, fb_notifier);
-
-	retval = 0;
-	if (evdata && evdata->data && tcm_hcd) {
-		transition = evdata->data;
-
-		if (atomic_read(&tcm_hcd->firmware_flashing) &&
-				*transition == FB_BLANK_POWERDOWN) {
-
-			retval = wait_event_interruptible_timeout(
-				tcm_hcd->reflash_wq,
-				!atomic_read(&tcm_hcd->firmware_flashing),
-				msecs_to_jiffies(RESPONSE_TIMEOUT_MS)
-				);
-			if (retval == 0) {
-				LOGE(tcm_hcd->pdev->dev.parent,
-						"Timed out waiting for completion of flashing firmware\n");
-				atomic_set(&tcm_hcd->firmware_flashing, 0);
-				return -EIO;
-			} else {
-				retval = 0;
-			}
-		}
-
-		if (action == FB_EARLY_EVENT_BLANK &&
-				*transition == FB_BLANK_POWERDOWN)
-			retval = ovt_tcm_early_suspend(&tcm_hcd->pdev->dev);
-		else if (action == FB_EVENT_BLANK) {
-			if (*transition == FB_BLANK_POWERDOWN) {
-				retval = ovt_tcm_suspend(&tcm_hcd->pdev->dev);
-				tcm_hcd->fb_ready = 0;
-			} else if (*transition == FB_BLANK_UNBLANK) {
-#ifndef RESUME_EARLY_UNBLANK
-				retval = ovt_tcm_resume(&tcm_hcd->pdev->dev);
-				tcm_hcd->fb_ready++;
-#endif
-			}
-		} else if (action == FB_EARLY_EVENT_BLANK &&
-				*transition == FB_BLANK_UNBLANK) {
-#ifdef RESUME_EARLY_UNBLANK
-				retval = ovt_tcm_resume(&tcm_hcd->pdev->dev);
-				tcm_hcd->fb_ready++;
-#endif
-		}
-	}
-
-	return 0;
-}
-#endif
 
 static int ovt_tcm_check_f35(struct ovt_tcm_hcd *tcm_hcd)
 {
@@ -4162,9 +3188,6 @@ static int ovt_tcm_probe(struct platform_device *pdev)
 	struct ovt_tcm_hcd *tcm_hcd;
 	const struct ovt_tcm_board_data *bdata;
 	const struct ovt_tcm_hw_interface *hw_if;
-#ifdef CONFIG_DRM
-	struct drm_panel *active_panel = tcm_get_panel();
-#endif
 
 	LOGN(&pdev->dev, "omnivision tptd4160 ovt_tcm_probe start.\n");
 	hw_if = pdev->dev.platform_data;
@@ -4211,16 +3234,7 @@ static int ovt_tcm_probe(struct platform_device *pdev)
 	tcm_hcd->is_detected = false;
 	tcm_hcd->wakeup_gesture_enabled = false;
 
-#ifdef PREDICTIVE_READING
 	tcm_hcd->read_length = MIN_READ_LENGTH;
-#else
-	tcm_hcd->read_length = MESSAGE_HEADER_SIZE;
-#endif
-
-#ifdef WATCHDOG_SW
-	tcm_hcd->watchdog.run = RUN_WATCHDOG;
-	tcm_hcd->update_watchdog = ovt_tcm_update_watchdog;
-#endif
 
 	if (bdata->irq_gpio >= 0)
 		tcm_hcd->irq = gpio_to_irq(bdata->irq_gpio);
@@ -4274,27 +3288,6 @@ static int ovt_tcm_probe(struct platform_device *pdev)
 		mutex_init(&mod_pool.mutex);
 		INIT_LIST_HEAD(&mod_pool.list);
 		mod_pool.initialized = true;
-	}
-
-	retval = ovt_tcm_get_regulator(tcm_hcd, true);
-	if (retval < 0) {
-		LOGE(tcm_hcd->pdev->dev.parent,
-				"Failed to get regulators\n");
-		goto err_get_regulator;
-	}
-
-	retval = ovt_tcm_enable_regulator(tcm_hcd, true);
-	if (retval < 0) {
-		LOGE(tcm_hcd->pdev->dev.parent,
-				"Failed to enable regulators\n");
-		goto err_enable_regulator;
-	}
-
-	retval = ovt_tcm_config_gpio(tcm_hcd);
-	if (retval < 0) {
-		LOGE(tcm_hcd->pdev->dev.parent,
-				"Failed to configure GPIO's\n");
-		goto err_config_gpio;
 	}
 
 	/* detect the type of touch controller */
@@ -4354,52 +3347,10 @@ static int ovt_tcm_probe(struct platform_device *pdev)
 		}
 	}
 
-#ifdef CONFIG_DRM
-	tcm_hcd->fb_notifier.notifier_call = ovt_tcm_fb_notifier_cb;
-	if (active_panel) {
-		retval = drm_panel_notifier_register(active_panel,
-				&tcm_hcd->fb_notifier);
-		if (retval < 0) {
-			LOGE(tcm_hcd->pdev->dev.parent,
-					"%s: Failed to register drm  notifier client\n",
-					__func__);
-			// goto err_drm_reg;
-		}
-	}
-
-#elif CONFIG_FB
-	tcm_hcd->fb_notifier.notifier_call = ovt_tcm_fb_notifier_cb;
-	retval = fb_register_client(&tcm_hcd->fb_notifier);
-	if (retval < 0) {
-		LOGE(tcm_hcd->pdev->dev.parent,
-				"Failed to register FB notifier client\n");
-	}
-#endif
-
-
-#ifdef REPORT_NOTIFIER
-	tcm_hcd->notifier_thread = kthread_run(ovt_tcm_report_notifier,
-			tcm_hcd, "ovt_tcm_report_notifier");
-	if (IS_ERR(tcm_hcd->notifier_thread)) {
-		retval = PTR_ERR(tcm_hcd->notifier_thread);
-		LOGE(tcm_hcd->pdev->dev.parent,
-				"Failed to create and run tcm_hcd->notifier_thread\n");
-		goto err_create_run_kthread;
-	}
-#endif
 
 	tcm_hcd->helper.workqueue =
 			create_singlethread_workqueue("ovt_tcm_helper");
 	INIT_WORK(&tcm_hcd->helper.work, ovt_tcm_helper_work);
-#if SPEED_UP_RESUME
-	tcm_hcd->speed_up_resume_workqueue = create_singlethread_workqueue("speedup_resume_wq");
-	INIT_WORK(&tcm_hcd->speed_up_work, speedup_resume);
-#endif
-#ifdef WATCHDOG_SW
-	tcm_hcd->watchdog.workqueue =
-			create_singlethread_workqueue("ovt_tcm_watchdog");
-	INIT_DELAYED_WORK(&tcm_hcd->watchdog.work, ovt_tcm_watchdog_work);
-#endif
 
 	tcm_hcd->polling_workqueue =
 			create_singlethread_workqueue("ovt_tcm_polling");
@@ -4445,9 +3396,6 @@ prepare_modules:
 	mod_pool.tcm_hcd = tcm_hcd;
 	mod_pool.queue_work = true;
 	queue_work(mod_pool.workqueue, &mod_pool.work);
-	tp_interface.charger_mode_switch_status = switch_usb_state;
-	tp_interface.headset_switch_status = switch_headset_state;
-	tp_interface.tp_type = TD4160;
 	LOGN(&pdev->dev, "omnivision tptd4160 ovt_tcm_probe end.\n");
 	return 0;
 
@@ -4456,28 +3404,9 @@ err_enable_irq:
 	flush_workqueue(tcm_hcd->polling_workqueue);
 	destroy_workqueue(tcm_hcd->polling_workqueue);
 
-#ifdef WATCHDOG_SW
-	cancel_delayed_work_sync(&tcm_hcd->watchdog.work);
-	flush_workqueue(tcm_hcd->watchdog.workqueue);
-	destroy_workqueue(tcm_hcd->watchdog.workqueue);
-#endif
-
 	cancel_work_sync(&tcm_hcd->helper.work);
 	flush_workqueue(tcm_hcd->helper.workqueue);
 	destroy_workqueue(tcm_hcd->helper.workqueue);
-
-#ifdef REPORT_NOTIFIER
-	kthread_stop(tcm_hcd->notifier_thread);
-
-err_create_run_kthread:
-#endif
-#ifdef CONFIG_DRM
-	if (active_panel)
-		drm_panel_notifier_unregister(active_panel,
-				&tcm_hcd->fb_notifier);
-#elif CONFIG_FB
-	fb_unregister_client(&tcm_hcd->fb_notifier);
-#endif
 
 err_sysfs_create_dynamic_config_file:
 	for (idx--; idx >= 0; idx--) {
@@ -4497,22 +3426,6 @@ err_sysfs_create_file:
 	kobject_put(tcm_hcd->sysfs_dir);
 
 err_sysfs_create_dir:
-	if (bdata->irq_gpio >= 0)
-		ovt_tcm_set_gpio(tcm_hcd, bdata->irq_gpio, false, 0, 0);
-
-	if (bdata->power_gpio >= 0)
-		ovt_tcm_set_gpio(tcm_hcd, bdata->power_gpio, false, 0, 0);
-
-	if (bdata->reset_gpio >= 0)
-		ovt_tcm_set_gpio(tcm_hcd, bdata->reset_gpio, false, 0, 0);
-
-err_config_gpio:
-	ovt_tcm_enable_regulator(tcm_hcd, false);
-
-err_enable_regulator:
-	ovt_tcm_get_regulator(tcm_hcd, false);
-
-err_get_regulator:
 	device_init_wakeup(&pdev->dev, 0);
 
 err_alloc_mem:
@@ -4534,9 +3447,6 @@ static int ovt_tcm_remove(struct platform_device *pdev)
 	struct ovt_tcm_module_handler *tmp_handler;
 	struct ovt_tcm_hcd *tcm_hcd = platform_get_drvdata(pdev);
 	const struct ovt_tcm_board_data *bdata = tcm_hcd->hw_if->bdata;
-#ifdef CONFIG_DRM
-	struct drm_panel *active_panel = tcm_get_panel();
-#endif
 
 	printk("ovt_tcm_remove enter\n");
 	tcm_hcd->ovt_tcm_driver_removing = 1;
@@ -4578,24 +3488,6 @@ static int ovt_tcm_remove(struct platform_device *pdev)
 	flush_workqueue(tcm_hcd->polling_workqueue);
 	destroy_workqueue(tcm_hcd->polling_workqueue);
 
-#ifdef WATCHDOG_SW
-	cancel_delayed_work_sync(&tcm_hcd->watchdog.work);
-	flush_workqueue(tcm_hcd->watchdog.workqueue);
-	destroy_workqueue(tcm_hcd->watchdog.workqueue);
-#endif
-
-#ifdef REPORT_NOTIFIER
-	kthread_stop(tcm_hcd->notifier_thread);
-#endif
-
-#ifdef CONFIG_DRM
-	if (active_panel)
-		drm_panel_notifier_unregister(active_panel,
-				&tcm_hcd->fb_notifier);
-#elif CONFIG_FB
-	fb_unregister_client(&tcm_hcd->fb_notifier);
-#endif
-
 	for (idx = 0; idx < ARRAY_SIZE(dynamic_config_attrs); idx++) {
 		sysfs_remove_file(tcm_hcd->dynamnic_config_sysfs_dir,
 				&(*dynamic_config_attrs[idx]).attr);
@@ -4607,19 +3499,6 @@ static int ovt_tcm_remove(struct platform_device *pdev)
 		sysfs_remove_file(tcm_hcd->sysfs_dir, &(*attrs[idx]).attr);
 
 	kobject_put(tcm_hcd->sysfs_dir);
-
-	if (bdata->irq_gpio >= 0)
-		ovt_tcm_set_gpio(tcm_hcd, bdata->irq_gpio, false, 0, 0);
-
-	if (bdata->power_gpio >= 0)
-		ovt_tcm_set_gpio(tcm_hcd, bdata->power_gpio, false, 0, 0);
-
-	if (bdata->reset_gpio >= 0)
-		ovt_tcm_set_gpio(tcm_hcd, bdata->reset_gpio, false, 0, 0);
-
-	ovt_tcm_enable_regulator(tcm_hcd, false);
-
-	ovt_tcm_get_regulator(tcm_hcd, false);
 
 	device_init_wakeup(&pdev->dev, 0);
 
@@ -4642,22 +3521,16 @@ static void ovt_tcm_shutdown(struct platform_device *pdev)
 	retval = ovt_tcm_remove(pdev);
 }
 
-#ifdef CONFIG_PM
 static const struct dev_pm_ops ovt_tcm_dev_pm_ops = {
-#if !defined(CONFIG_DRM) && !defined(CONFIG_FB)
 	.suspend = ovt_tcm_suspend,
 	.resume = ovt_tcm_resume,
-#endif
 };
-#endif
 
 static struct platform_driver ovt_tcm_driver = {
 	.driver = {
 		.name = PLATFORM_DRIVER_NAME,
 		.owner = THIS_MODULE,
-#ifdef CONFIG_PM
 		.pm = &ovt_tcm_dev_pm_ops,
-#endif
 	},
 	.probe = ovt_tcm_probe,
 	.remove = ovt_tcm_remove,

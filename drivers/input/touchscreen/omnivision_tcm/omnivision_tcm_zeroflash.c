@@ -1537,13 +1537,9 @@ static struct ovt_tcm_module_cb zeroflash_module = {
 	.init = zeroflash_init,
 	.remove = zeroflash_remove,
 	.syncbox = zeroflash_syncbox,
-#ifdef REPORT_NOTIFIER
-	.asyncbox = NULL,
-#endif
 	.reinit = zeroflash_reinit,
 	.suspend = NULL,
 	.resume = NULL,
-	.early_suspend = NULL,
 };
 
 int __init zeroflash_module_init(void)

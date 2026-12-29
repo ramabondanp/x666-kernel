@@ -37,17 +37,10 @@
 #include <linux/input.h>
 #include <linux/delay.h>
 #include <linux/platform_device.h>
-#ifdef CONFIG_DRM
-#include <drm/drm_panel.h>
-#elif CONFIG_FB
-#include <linux/fb.h>
-#include <linux/notifier.h>
-#endif
 #include <linux/slab.h>
 #if (LINUX_VERSION_CODE >= KERNEL_VERSION(4, 20, 0))
 	#include <linux/sched/signal.h>
 #endif
-#include <linux/hardware_info.h>
 #define I2C_MODULE_NAME "omniVision_tcm_i2c"
 #define SPI_MODULE_NAME "omnivision_tcm_spi"
 
@@ -87,8 +80,6 @@ struct ovt_tcm_board_data {
 
 #define WAKEUP_GESTURE (1)
 
-#define SPEED_UP_RESUME 1
-
 /* The chunk size RD_CHUNK_SIZE/WR_CHUNK_SIZE will not apply in HDL sensors */
 #define RD_CHUNK_SIZE 256 /* read length limit in bytes, 0 = unlimited */
 #define WR_CHUNK_SIZE 256 /* write length limit in bytes, 0 = unlimited */
@@ -98,19 +89,6 @@ struct ovt_tcm_board_data {
 #define MESSAGE_HEADER_SIZE 4
 #define MESSAGE_MARKER 0xa5
 #define MESSAGE_PADDING 0x5a
-
-/*
-#define REPORT_NOTIFIER
-*/
-
-/*
-#define WATCHDOG_SW
-*/
-#ifdef WATCHDOG_SW
-#define RUN_WATCHDOG false
-#define WATCHDOG_TRIGGER_COUNT 2
-#define WATCHDOG_DELAY_MS 1000
-#endif
 
 #define HOST_DOWNLOAD_WAIT_MS 100
 #define HOST_DOWNLOAD_TIMEOUT_MS 5000
@@ -262,9 +240,6 @@ enum dynamic_config_id {
 	DC_GRIP_SUPPRESSION_ENABLED,
 	DC_ENABLE_THICK_GLOVE,
 	DC_ENABLE_GLOVE,
-	DC_ENABLE_ROATE_HORIZONTAL_LEVEL = 0xc3,
-	DC_ENABLE_EAR_PHONE = 0xc9,
-	DC_SENSING_FREQ = 0xd2,
 };
 
 enum command {
@@ -373,13 +348,6 @@ struct ovt_tcm_helper {
 	struct completion *helper_completion;
 };
 
-struct ovt_tcm_watchdog {
-	bool run;
-	unsigned char count;
-	struct delayed_work work;
-	struct workqueue_struct *workqueue;
-};
-
 struct ovt_tcm_buffer {
 	bool clone;
 	unsigned char *buf;
@@ -486,7 +454,6 @@ struct ovt_tcm_hcd {
 	bool wakeup_gesture_enabled;
     bool ovt_tcm_driver_removing;
 	unsigned char sensor_type;
-	unsigned char fb_ready;
 	unsigned char command;
 	unsigned char async_report_id;
 	unsigned char status_report_code;
@@ -498,8 +465,6 @@ struct ovt_tcm_hcd {
 	unsigned int wr_chunk_size;
 	unsigned int app_status;
 	struct platform_device *pdev;
-	struct regulator *pwr_reg;
-	struct regulator *bus_reg;
 	struct kobject *sysfs_dir;
 	struct kobject *dynamnic_config_sysfs_dir;
 	struct mutex extif_mutex;
@@ -511,10 +476,6 @@ struct ovt_tcm_hcd {
 	struct mutex identify_mutex;
 	struct delayed_work polling_work;
 	struct workqueue_struct *polling_workqueue;
-	struct task_struct *notifier_thread;
-#if defined(CONFIG_DRM) || defined(CONFIG_FB)
-	struct notifier_block fb_notifier;
-#endif
 	struct ovt_tcm_buffer in;
 	struct ovt_tcm_buffer out;
 	struct ovt_tcm_buffer resp;
@@ -527,11 +488,6 @@ struct ovt_tcm_hcd {
 	struct ovt_tcm_touch_info touch_info;
 	struct ovt_tcm_identification id_info;
 	struct ovt_tcm_helper helper;
-#if SPEED_UP_RESUME
-	struct work_struct     speed_up_work; 
-	struct workqueue_struct *speed_up_resume_workqueue;
-#endif
-	struct ovt_tcm_watchdog watchdog;
 	struct ovt_tcm_features features;
 	const struct ovt_tcm_hw_interface *hw_if;
 	int (*reset)(struct ovt_tcm_hcd *tcm_hcd);
@@ -559,7 +515,6 @@ struct ovt_tcm_hcd {
 	int (*read_flash_data)(enum flash_area area, bool run_app_firmware,
 			struct ovt_tcm_buffer *output);
 	void (*report_touch)(void);
-	void (*update_watchdog)(struct ovt_tcm_hcd *tcm_hcd, bool en);
 };
 
 struct ovt_tcm_module_cb {
@@ -567,13 +522,9 @@ struct ovt_tcm_module_cb {
 	int (*init)(struct ovt_tcm_hcd *tcm_hcd);
 	int (*remove)(struct ovt_tcm_hcd *tcm_hcd);
 	int (*syncbox)(struct ovt_tcm_hcd *tcm_hcd);
-#ifdef REPORT_NOTIFIER
-	int (*asyncbox)(struct ovt_tcm_hcd *tcm_hcd);
-#endif
 	int (*reinit)(struct ovt_tcm_hcd *tcm_hcd);
 	int (*suspend)(struct ovt_tcm_hcd *tcm_hcd);
 	int (*resume)(struct ovt_tcm_hcd *tcm_hcd);
-	int (*early_suspend)(struct ovt_tcm_hcd *tcm_hcd);
 };
 
 struct ovt_tcm_module_handler {
@@ -622,24 +573,18 @@ extern int __init device_module_init(void);
 extern int __init diag_module_init(void);
 extern int __init recovery_module_init(void);
 extern int __init reflash_module_init(void);
-extern int __init testing_module_init(void);
 extern int __init zeroflash_module_init(void);
 extern void __exit device_module_exit(void);
 extern void __exit diag_module_exit(void);
 extern void __exit recovery_module_exit(void);
 extern void __exit reflash_module_exit(void);
-extern void __exit testing_module_exit(void);
 extern void __exit zeroflash_module_exit(void);
 
 int touch_init(struct ovt_tcm_hcd *tcm_hcd);
 int touch_remove(struct ovt_tcm_hcd *tcm_hcd);
 int touch_reinit(struct ovt_tcm_hcd *tcm_hcd);
-int touch_early_suspend(struct ovt_tcm_hcd *tcm_hcd);
 int touch_suspend(struct ovt_tcm_hcd *tcm_hcd);
 int touch_resume(struct ovt_tcm_hcd *tcm_hcd);
-#ifdef CONFIG_DRM
-struct drm_panel *tcm_get_panel(void);
-#endif
 static inline int ovt_tcm_rmi_read(struct ovt_tcm_hcd *tcm_hcd,
 		unsigned short addr, unsigned char *data, unsigned int length)
 {
