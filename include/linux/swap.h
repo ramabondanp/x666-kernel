@@ -241,6 +241,18 @@ struct swap_info_struct {
 	unsigned int highest_bit;	/* index of last free in swap_map */
 	unsigned int pages;		/* total of usable pages of swap */
 	unsigned int inuse_pages;	/* number of those currently in use */
+	/*
+	 * Fields of the stock X666 kernel. Offsets and sizes come from the
+	 * stock binary. The original names are unknown, so these keep symbol
+	 * CRCs equal to stock. Do not rename.
+	 */
+	unsigned int stock_swap_ct0;
+	unsigned int stock_swap_ct1;
+	unsigned int stock_swap_ct2;
+	unsigned int stock_swap_ct3;
+	unsigned int stock_swap_ct4;
+	unsigned int stock_swap_ct5;
+	unsigned int stock_s95ua7lq;
 	unsigned int cluster_next;	/* likely index for next allocation */
 	unsigned int cluster_nr;	/* countdown to next cluster search */
 	struct percpu_cluster __percpu *percpu_cluster; /* per cpu's swap location */
