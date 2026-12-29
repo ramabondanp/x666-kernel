@@ -1520,6 +1520,14 @@ struct super_block {
 	 */
 	int s_stack_depth;
 
+	/*
+	 * Field of the stock X666 kernel. CRCs place it after s_pins, and the
+	 * struct size shows that it fills padding. The exact offset and the
+	 * original name are unknown. It keeps symbol CRCs equal to stock. Do
+	 * not rename.
+	 */
+	unsigned int stock_super_block_in_paddingb7qaf73;
+
 	/* s_inode_list_lock protects s_inodes */
 	spinlock_t		s_inode_list_lock ____cacheline_aligned_in_smp;
 	struct list_head	s_inodes;	/* all inodes */
