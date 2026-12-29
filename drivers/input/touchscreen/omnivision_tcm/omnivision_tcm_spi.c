@@ -29,6 +29,7 @@
 
 #include <linux/spi/spi.h>
 #include <linux/of_gpio.h>
+#include <linux/platform_data/spi-mt65xx.h>
 #include "omnivision_tcm_core.h"
 
 static unsigned char *buf;
@@ -42,6 +43,13 @@ static struct ovt_tcm_bus_io bus_io;
 static struct ovt_tcm_hw_interface hw_if;
 
 static struct platform_device *ovt_tcm_spi_device;
+
+static struct mtk_chip_config spi_ctrdata = {
+	.tx_mlsb = 1,
+	.rx_mlsb = 1,
+	.cs_setuptime = 625,
+};
+
 static int parse_dt(struct device *dev, struct ovt_tcm_board_data *bdata)
 {
 	int retval;
@@ -114,13 +122,8 @@ static int parse_dt(struct device *dev, struct ovt_tcm_board_data *bdata)
 		bdata->power_delay_ms = 0;
 	}
 
-	prop = of_find_property(np, "omnivision,reset-gpio", NULL);
-	if (prop && prop->length) {
-		bdata->reset_gpio = of_get_named_gpio_flags(np,
-				"omnivision,reset-gpio", 0, NULL);
-	} else {
-		bdata->reset_gpio = -1;
-	}
+	/* the reset line is driven with the pin states of the touch node */
+	bdata->reset_gpio = TPD_PIN_RST;
 
 	prop = of_find_property(np, "omnivision,reset-on-state", NULL);
 	if (prop && prop->length) {
@@ -176,13 +179,13 @@ static int parse_dt(struct device *dev, struct ovt_tcm_board_data *bdata)
 	}
 
 	prop = of_find_property(np, "omnivision,x-flip", NULL);
-	bdata->x_flip = prop > 0 ? true : false;
+	bdata->x_flip = prop != NULL;
 
 	prop = of_find_property(np, "omnivision,y-flip", NULL);
-	bdata->y_flip = prop > 0 ? true : false;
+	bdata->y_flip = prop != NULL;
 
 	prop = of_find_property(np, "omnivision,swap-axes", NULL);
-	bdata->swap_axes = prop > 0 ? true : false;
+	bdata->swap_axes = prop != NULL;
 
 	prop = of_find_property(np, "omnivision,byte-delay-us", NULL);
 	if (prop && prop->length) {
@@ -558,7 +561,7 @@ exit:
 static int ovt_tcm_spi_probe(struct spi_device *spi)
 {
 	int retval;
-	LOGN(&spi->dev, "omnivision ovt_tcm_spi_probe start.\n");
+
 	if (spi->master->flags & SPI_MASTER_HALF_DUPLEX) {
 		LOGE(&spi->dev,
 				"Full duplex not supported by host\n");
@@ -576,9 +579,13 @@ static int ovt_tcm_spi_probe(struct spi_device *spi)
 	if (!hw_if.bdata) {
 		LOGE(&spi->dev,
 				"Failed to allocate memory for board data\n");
-		return -ENOMEM;
+		retval = -ENOMEM;
+		goto err_put_device;
 	}
-	parse_dt(&spi->dev, hw_if.bdata);
+
+	retval = parse_dt(&spi->dev, hw_if.bdata);
+	if (retval < 0)
+		goto err_put_device;
 
 	switch (hw_if.bdata->spi_mode) {
 	case 0:
@@ -604,12 +611,13 @@ static int ovt_tcm_spi_probe(struct spi_device *spi)
 	hw_if.bus_io = &bus_io;
 
 	spi->bits_per_word = 8;
+	spi->controller_data = &spi_ctrdata;
 
 	retval = spi_setup(spi);
 	if (retval < 0) {
 		LOGE(&spi->dev,
 				"Failed to set up SPI protocol driver\n");
-		return retval;
+		goto err_put_device;
 	}
 
 	ovt_tcm_spi_device->dev.parent = &spi->dev;
@@ -619,10 +627,18 @@ static int ovt_tcm_spi_probe(struct spi_device *spi)
 	if (retval < 0) {
 		LOGE(&spi->dev,
 				"Failed to add platform device\n");
-		return retval;
+		goto err_put_device;
 	}
-	LOGN(&spi->dev, "omnivision ovt_tcm_spi_probe end.\n");
+
+	LOGI(&spi->dev, "spi mode=%d, max_speed_hz=%d\n",
+			spi->mode, spi->max_speed_hz);
+
 	return 0;
+
+err_put_device:
+	platform_device_put(ovt_tcm_spi_device);
+
+	return retval;
 }
 
 static int ovt_tcm_spi_remove(struct spi_device *spi)
@@ -642,7 +658,7 @@ MODULE_DEVICE_TABLE(spi, ovt_tcm_id_table);
 
 static struct of_device_id ovt_tcm_of_match_table[] = {
 	{
-		.compatible = "omnivision,tcm-spi",
+		.compatible = "mediatek,cap_touch_2",
 	},
 	{},
 };

@@ -30,6 +30,8 @@
 
 #include <linux/gpio.h>
 #include <linux/interrupt.h>
+#include <linux/of_irq.h>
+#include <linux/pm_wakeup.h>
 #include "omnivision_tcm_core.h"
 
 /* #define RESET_ON_RESUME */
@@ -56,6 +58,12 @@
 
 #define POLLING_DELAY_MS 5
 
+#define RESET_PULSE_MS 5
+
+#define F35_RETRY_COUNT 2
+
+#define F35_RETRY_DELAY_MS 100
+
 #define MODE_SWITCH_DELAY_MS 100
 
 #define READ_RETRY_US_MIN 5000
@@ -74,11 +82,10 @@
 
 #define RMI_UBL_FN_NUMBER 0x35
 
-
 struct ovt_tcm_hcd *g_tcm_hcd;
 #define dynamic_config_sysfs(c_name, id) \
-static ssize_t ovt_tcm_sysfs_##c_name##_show(struct device *dev, \
-		struct device_attribute *attr, char *buf) \
+static ssize_t ovt_tcm_sysfs_##c_name##_show(struct kobject *kobj, \
+		struct kobj_attribute *attr, char *buf) \
 { \
 	int retval; \
 	unsigned short value; \
@@ -103,8 +110,8 @@ exit: \
 	return retval; \
 } \
 \
-static ssize_t ovt_tcm_sysfs_##c_name##_store(struct device *dev, \
-		struct device_attribute *attr, const char *buf, size_t count) \
+static ssize_t ovt_tcm_sysfs_##c_name##_store(struct kobject *kobj, \
+		struct kobj_attribute *attr, const char *buf, size_t count) \
 { \
 	int retval; \
 	unsigned int input; \
@@ -117,21 +124,12 @@ static ssize_t ovt_tcm_sysfs_##c_name##_store(struct device *dev, \
 \
 	mutex_lock(&tcm_hcd->extif_mutex); \
 \
-	if ((!tcm_hcd) || (tcm_hcd->ovt_tcm_driver_removing)) { \
-		printk("tcm shutdown, do not #c_name\n"); \
-		return 0; \
+	retval = tcm_hcd->set_dynamic_config(tcm_hcd, id, input); \
+	if (retval < 0) { \
+		LOGE(tcm_hcd->pdev->dev.parent, \
+				"Failed to set dynamic config\n"); \
+		goto exit; \
 	} \
-	if (IS_NOT_FW_MODE(tcm_hcd->id_info.mode) || tcm_hcd->in_suspend || atomic_read(&tcm_hcd->host_downloading)) { \
-		LOGN(tcm_hcd->pdev->dev.parent, \
-				"can't set dynamic config\n"); \
-	} else { \
-		retval = tcm_hcd->set_dynamic_config(tcm_hcd, id, input); \
-		if (retval < 0) { \
-			LOGE(tcm_hcd->pdev->dev.parent, \
-					"Failed to set dynamic config\n"); \
-			goto exit; \
-		} \
-	}\
 \
 	retval = count; \
 \
@@ -166,15 +164,14 @@ SHOW_STORE_PROTOTYPE(ovt_tcm, grip_suppression_enabled)
 SHOW_STORE_PROTOTYPE(ovt_tcm, enable_thick_glove)
 SHOW_STORE_PROTOTYPE(ovt_tcm, enable_glove)
 
-
-static struct device_attribute *attrs[] = {
+static struct kobj_attribute *attrs[] = {
 	ATTRIFY(info),
 	ATTRIFY(info_appfw),
 	ATTRIFY(irq_en),
 	ATTRIFY(reset),
 };
 
-static struct device_attribute *dynamic_config_attrs[] = {
+static struct kobj_attribute *dynamic_config_attrs[] = {
 	ATTRIFY(no_doze),
 	ATTRIFY(disable_noise_mitigation),
 	ATTRIFY(inhibit_frequency_shift),
@@ -195,12 +192,16 @@ static int ovt_tcm_sensor_detection(struct ovt_tcm_hcd *tcm_hcd);
 static void ovt_tcm_check_hdl(struct ovt_tcm_hcd *tcm_hcd,
 							unsigned char id);
 
+/* keeps the system awake while a gesture is handled */
+#define GESTURE_WAKEUP_MS 1250
 
-static int ovt_tcm_suspend(struct device *dev);
-static int ovt_tcm_resume(struct device *dev);
+static struct wakeup_source *ovt_tcm_ws;
 
-static ssize_t ovt_tcm_sysfs_info_show(struct device *dev,
-		struct device_attribute *attr, char *buf)
+/* the interrupt is not requested */
+static bool irq_freed = true;
+
+static ssize_t ovt_tcm_sysfs_info_show(struct kobject *kobj,
+		struct kobj_attribute *attr, char *buf)
 {
 	int retval;
 	unsigned int count;
@@ -339,8 +340,8 @@ exit:
 	return retval;
 }
 
-static ssize_t ovt_tcm_sysfs_info_appfw_show(struct device *dev,
-		struct device_attribute *attr, char *buf)
+static ssize_t ovt_tcm_sysfs_info_appfw_show(struct kobject *kobj,
+		struct kobj_attribute *attr, char *buf)
 {
 	int retval;
 	unsigned int count;
@@ -532,8 +533,8 @@ exit:
 	return retval;
 }
 
-static ssize_t ovt_tcm_sysfs_irq_en_store(struct device *dev,
-		struct device_attribute *attr, const char *buf, size_t count)
+static ssize_t ovt_tcm_sysfs_irq_en_store(struct kobject *kobj,
+		struct kobj_attribute *attr, const char *buf, size_t count)
 {
 	int retval;
 	unsigned int input;
@@ -554,7 +555,7 @@ static ssize_t ovt_tcm_sysfs_irq_en_store(struct device *dev,
 			goto exit;
 		}
 	} else if (input == 1) {
-		retval = tcm_hcd->enable_irq(tcm_hcd, true, NULL);
+		retval = tcm_hcd->enable_irq(tcm_hcd, true, false);
 		if (retval < 0) {
 			LOGE(tcm_hcd->pdev->dev.parent,
 					"Failed to enable interrupt\n");
@@ -573,8 +574,8 @@ exit:
 	return retval;
 }
 
-static ssize_t ovt_tcm_sysfs_reset_store(struct device *dev,
-		struct device_attribute *attr, const char *buf, size_t count)
+static ssize_t ovt_tcm_sysfs_reset_store(struct kobject *kobj,
+		struct kobj_attribute *attr, const char *buf, size_t count)
 {
 	int retval;
 	bool hw_reset;
@@ -635,7 +636,6 @@ dynamic_config_sysfs(grip_suppression_enabled, DC_GRIP_SUPPRESSION_ENABLED)
 dynamic_config_sysfs(enable_thick_glove, DC_ENABLE_THICK_GLOVE)
 
 dynamic_config_sysfs(enable_glove, DC_ENABLE_GLOVE)
-
 
 int ovt_tcm_add_module(struct ovt_tcm_module_cb *mod_cb, bool insert)
 {
@@ -712,7 +712,6 @@ static void ovt_tcm_module_work(struct work_struct *work)
 
 	return;
 }
-
 
 /**
  * ovt_tcm_dispatch_report() - dispatch report received from device
@@ -957,7 +956,6 @@ static void ovt_tcm_dispatch_message(struct ovt_tcm_hcd *tcm_hcd)
 			return;
 		}
 	}
-
 
 	if (tcm_hcd->status_report_code >= REPORT_IDENTIFY)
 		ovt_tcm_dispatch_report(tcm_hcd);
@@ -1360,7 +1358,6 @@ retry:
 
 	header = (struct ovt_tcm_message_header *)tcm_hcd->in.buf;
 
-
 	if (header->marker != MESSAGE_MARKER) {
 		if (!retry) {
 			LOGE(tcm_hcd->pdev->dev.parent,
@@ -1484,6 +1481,18 @@ exit:
 
 	return retval;
 }
+
+/* restart the controller, it asks for its firmware afterwards */
+void ovt_tcm_pulse_reset(struct ovt_tcm_hcd *tcm_hcd)
+{
+	const struct ovt_tcm_board_data *bdata = tcm_hcd->hw_if->bdata;
+
+	tpd_gpio_output(bdata->reset_gpio, 0);
+	msleep(RESET_PULSE_MS);
+	tpd_gpio_output(bdata->reset_gpio, 1);
+	msleep(RESET_PULSE_MS);
+}
+EXPORT_SYMBOL(ovt_tcm_pulse_reset);
 
 /**
  * ovt_tcm_write_message() - write message to device and receive response
@@ -1679,6 +1688,12 @@ static int ovt_tcm_write_message(struct ovt_tcm_hcd *tcm_hcd,
 		LOGE(tcm_hcd->pdev->dev.parent,
 				"Timed out waiting for response (command 0x%02x)\n",
 				tcm_hcd->command);
+		if (tcm_hcd->command == CMD_GET_APPLICATION_INFO &&
+				!atomic_read(&tcm_hcd->host_downloading)) {
+			LOGE(tcm_hcd->pdev->dev.parent,
+					"app info cmd timed out, hw reset TP\n");
+			ovt_tcm_pulse_reset(tcm_hcd);
+		}
 		retval = -ETIME;
 		goto exit;
 	}
@@ -1812,10 +1827,6 @@ static irqreturn_t ovt_tcm_isr(int irq, void *data)
 {
 	int retval;
 	struct ovt_tcm_hcd *tcm_hcd = data;
-	const struct ovt_tcm_board_data *bdata = tcm_hcd->hw_if->bdata;
-
-	if (unlikely(gpio_get_value(bdata->irq_gpio) != bdata->irq_on_state))
-		goto exit;
 
 	tcm_hcd->isr_pid = current->pid;
 
@@ -1824,11 +1835,15 @@ static irqreturn_t ovt_tcm_isr(int irq, void *data)
 		goto exit;
 	}
 
+	if (tcm_hcd->in_suspend)
+		__pm_wakeup_event(ovt_tcm_ws, GESTURE_WAKEUP_MS);
+
 	retval = tcm_hcd->read_message(tcm_hcd,
 			NULL,
 			0);
 	if (retval < 0) {
-        if (tcm_hcd->ovt_tcm_driver_removing) goto exit;
+		if (tcm_hcd->ovt_tcm_driver_removing)
+			goto exit;
 
 		if (tcm_hcd->sensor_type == TYPE_F35)
 			ovt_tcm_check_hdl(tcm_hcd, REPORT_HDL_F35);
@@ -1841,75 +1856,83 @@ exit:
 	return IRQ_HANDLED;
 }
 
+/* The interrupt is described by the touch node of the MediaTek framework */
+static int ovt_tcm_request_irq(struct ovt_tcm_hcd *tcm_hcd)
+{
+	struct device_node *node;
+	u32 debounce[2];
+	int retval;
+
+	tpd_gpio_as_int(TPD_PIN_EINT);
+
+	node = of_find_matching_node(NULL, touch_of_match);
+	if (!node) {
+		LOGE(tcm_hcd->pdev->dev.parent,
+				"can not find tp isr node\n");
+		return -ENODEV;
+	}
+
+	if (!of_property_read_u32_array(node, "debounce", debounce,
+			ARRAY_SIZE(debounce)))
+		gpio_set_debounce(debounce[0], debounce[1]);
+
+	tcm_hcd->irq = irq_of_parse_and_map(node, 0);
+	of_node_put(node);
+	if (!tcm_hcd->irq) {
+		LOGE(tcm_hcd->pdev->dev.parent,
+				"Failed to map interrupt\n");
+		return -EINVAL;
+	}
+
+	retval = request_threaded_irq(tcm_hcd->irq, NULL, ovt_tcm_isr,
+			IRQF_TRIGGER_LOW | IRQF_ONESHOT,
+			PLATFORM_DRIVER_NAME, tcm_hcd);
+	if (retval < 0) {
+		LOGE(tcm_hcd->pdev->dev.parent,
+				"Failed to create interrupt thread\n");
+		return retval;
+	}
+
+	irq_freed = false;
+
+	return 0;
+}
+
 static int ovt_tcm_enable_irq(struct ovt_tcm_hcd *tcm_hcd, bool en, bool ns)
 {
-	int retval;
-	const struct ovt_tcm_board_data *bdata = tcm_hcd->hw_if->bdata;
-	static bool irq_freed = true;
+	int retval = 0;
 
 	mutex_lock(&tcm_hcd->irq_en_mutex);
 
-	if (en) {
-		if (tcm_hcd->irq_enabled) {
-			LOGD(tcm_hcd->pdev->dev.parent,
-					"Interrupt already enabled\n");
-			retval = 0;
-			goto exit;
-		}
+	if (en == tcm_hcd->irq_enabled) {
+		LOGI(tcm_hcd->pdev->dev.parent,
+				"Interrupt already %s\n",
+				en ? "enabled" : "disabled");
+		goto exit;
+	}
 
-		if (bdata->irq_gpio < 0) {
-			LOGE(tcm_hcd->pdev->dev.parent,
-					"Invalid IRQ GPIO\n");
-			retval = -EINVAL;
-			goto queue_polling_work;
+	if (en) {
+		if (tcm_hcd->ovt_tcm_driver_removing) {
+			retval = -ENODEV;
+			goto exit;
 		}
 
 		if (irq_freed) {
-			// retval = request_threaded_irq(tcm_hcd->irq, NULL,
-			// 		ovt_tcm_isr, 0x2008,
-			// 		PLATFORM_DRIVER_NAME, tcm_hcd);
-			LOGN(tcm_hcd->pdev->dev.parent, "level trigger low\n");
-			retval = request_threaded_irq(tcm_hcd->irq, NULL,
-					ovt_tcm_isr, IRQF_TRIGGER_LOW | IRQF_ONESHOT,
-					PLATFORM_DRIVER_NAME, tcm_hcd);
-			if (retval < 0) {
-				LOGE(tcm_hcd->pdev->dev.parent,
-						"Failed to create interrupt thread\n");
-			}
+			retval = ovt_tcm_request_irq(tcm_hcd);
+			if (retval < 0)
+				goto exit;
 		} else {
 			enable_irq(tcm_hcd->irq);
-			retval = 0;
 		}
-
-queue_polling_work:
-		if (retval < 0) {
-		}
-
-		if (retval < 0)
-			goto exit;
-		else
-			msleep(ENABLE_IRQ_DELAY_MS);
+		msleep(ENABLE_IRQ_DELAY_MS);
 	} else {
-		if (!tcm_hcd->irq_enabled) {
-			LOGD(tcm_hcd->pdev->dev.parent,
-					"Interrupt already disabled\n");
-			retval = 0;
-			goto exit;
-		}
-
-		if (bdata->irq_gpio >= 0) {
-			if (ns) {
-				disable_irq_nosync(tcm_hcd->irq);
-			} else {
-				disable_irq(tcm_hcd->irq);
-				free_irq(tcm_hcd->irq, tcm_hcd);
-			}
-			irq_freed = !ns;
-		}
-
 		if (ns) {
+			disable_irq_nosync(tcm_hcd->irq);
 			cancel_delayed_work(&tcm_hcd->polling_work);
 		} else {
+			disable_irq(tcm_hcd->irq);
+			free_irq(tcm_hcd->irq, tcm_hcd);
+			irq_freed = true;
 			cancel_delayed_work_sync(&tcm_hcd->polling_work);
 			flush_workqueue(tcm_hcd->polling_workqueue);
 		}
@@ -1917,13 +1940,14 @@ queue_polling_work:
 		tcm_hcd->do_polling = false;
 	}
 
-	retval = 0;
+	tcm_hcd->irq_enabled = en;
 
 exit:
-	if (retval == 0)
-		tcm_hcd->irq_enabled = en;
-
 	mutex_unlock(&tcm_hcd->irq_en_mutex);
+
+	LOGI(tcm_hcd->pdev->dev.parent,
+			"irq_enabled=%d irq_freed=%d\n",
+			tcm_hcd->irq_enabled, irq_freed);
 
 	return retval;
 }
@@ -2661,9 +2685,9 @@ static int ovt_tcm_reset_and_reinit(struct ovt_tcm_hcd *tcm_hcd,
 			retval = -EINVAL;
 			goto exit;
 		}
-		gpio_set_value(bdata->reset_gpio, bdata->reset_on_state);
+		tpd_gpio_output(bdata->reset_gpio, bdata->reset_on_state);
 		msleep(bdata->reset_active_ms);
-		gpio_set_value(bdata->reset_gpio, !bdata->reset_on_state);
+		tpd_gpio_output(bdata->reset_gpio, !bdata->reset_on_state);
 	} else {
 		retval = ovt_tcm_reset(tcm_hcd);
 		if (retval < 0) {
@@ -2841,7 +2865,11 @@ static void ovt_tcm_helper_work(struct work_struct *work)
 	INIT_COMPLETION(*(helper->helper_completion));
 #endif
 	task = atomic_read(&helper->task);
-    if (tcm_hcd->ovt_tcm_driver_removing) return;
+
+	if (tcm_hcd->ovt_tcm_driver_removing) {
+		complete(helper->helper_completion);
+		return;
+	}
 
 	switch (task) {
 
@@ -2916,17 +2944,29 @@ static void ovt_tcm_helper_work(struct work_struct *work)
 	return;
 }
 
-static int ovt_tcm_resume(struct device *dev)
+static void ovt_mtk_tcm_resume(struct device *h)
 {
 	int retval;
 	struct ovt_tcm_module_handler *mod_handler;
-	struct ovt_tcm_hcd *tcm_hcd = dev_get_drvdata(dev);
+	struct ovt_tcm_hcd *tcm_hcd = g_tcm_hcd;
 
-	if (!tcm_hcd->in_suspend  || tcm_hcd->ovt_tcm_driver_removing)
-		return 0;
+	if (!tcm_hcd)
+		return;
+
+	/* release the SPI pins before the controller is accessed */
+	if (tcm_hcd->spi_pins_low) {
+		tpd_gpio_output(TPD_PIN_CLK, 1);
+		tpd_gpio_output(TPD_PIN_CS, 1);
+		tcm_hcd->spi_pins_low = false;
+	}
+
+	if (!tcm_hcd->in_suspend || tcm_hcd->ovt_tcm_driver_removing)
+		return;
+
+	LOGI(tcm_hcd->pdev->dev.parent, "begin\n");
 
 	if (tcm_hcd->in_hdl_mode) {
-		tcm_hcd->enable_irq(tcm_hcd, true, NULL);
+		tcm_hcd->enable_irq(tcm_hcd, true, false);
 		retval = ovt_tcm_wait_hdl(tcm_hcd);
 		if (retval < 0) {
 			LOGE(tcm_hcd->pdev->dev.parent,
@@ -2934,11 +2974,9 @@ static int ovt_tcm_resume(struct device *dev)
 			goto exit;
 		}
 		goto mod_resume;
-	} else {
-		if (!tcm_hcd->wakeup_gesture_enabled)
-			tcm_hcd->enable_irq(tcm_hcd, true, NULL);
-
 	}
+
+	tcm_hcd->enable_irq(tcm_hcd, true, false);
 
 	if (IS_NOT_FW_MODE(tcm_hcd->id_info.mode) ||
 			tcm_hcd->app_status != APP_STATUS_OK) {
@@ -2977,7 +3015,6 @@ do_reset:
 		LOGN(tcm_hcd->pdev->dev.parent,
 				"Identifying mode = 0x%02x\n",
 				tcm_hcd->id_info.mode);
-		retval = 0;
 		goto exit;
 	}
 
@@ -2997,20 +3034,24 @@ mod_resume:
 
 	mutex_unlock(&mod_pool.mutex);
 
-	retval = 0;
-
 exit:
 	tcm_hcd->in_suspend = false;
 
-	return retval;
+	LOGI(tcm_hcd->pdev->dev.parent, "end\n");
 }
-static int ovt_tcm_suspend(struct device *dev)
+
+static void ovt_mtk_tcm_suspend(struct device *h)
 {
 	struct ovt_tcm_module_handler *mod_handler;
-	struct ovt_tcm_hcd *tcm_hcd = dev_get_drvdata(dev);
+	struct ovt_tcm_hcd *tcm_hcd = g_tcm_hcd;
+
+	if (!tcm_hcd)
+		return;
 
 	if (tcm_hcd->in_suspend || tcm_hcd->ovt_tcm_driver_removing)
-		return 0;
+		return;
+
+	LOGI(tcm_hcd->pdev->dev.parent, "begin\n");
 
 	touch_suspend(tcm_hcd);
 
@@ -3032,50 +3073,50 @@ static int ovt_tcm_suspend(struct device *dev)
 
 	tcm_hcd->in_suspend = true;
 
-	return 0;
+	/* the panel loses power now, do not feed it through the SPI pins */
+	if (!tcm_hcd->wakeup_gesture_enabled) {
+		tpd_gpio_output(TPD_PIN_CLK, 0);
+		tpd_gpio_output(TPD_PIN_CS, 0);
+		tcm_hcd->spi_pins_low = true;
+	}
+
+	LOGI(tcm_hcd->pdev->dev.parent, "end\n");
 }
 
 static int ovt_tcm_check_f35(struct ovt_tcm_hcd *tcm_hcd)
 {
 	int retval;
-	unsigned char fn_number;
 	int retry = 0;
-	const int retry_max = 10;
-    const struct ovt_tcm_board_data *bdata = tcm_hcd->hw_if->bdata;
+	unsigned char fn_number;
 
-f35_boot_recheck:
-			retval = ovt_tcm_rmi_read(tcm_hcd,
-						PDT_END_ADDR,
-						&fn_number,
-						sizeof(fn_number));
-			if (retval < 0) {
-				LOGE(tcm_hcd->pdev->dev.parent,
-				"Failed to read F35 function number\n");
-				tcm_hcd->is_detected = false;
-				return -ENODEV;
-			}
-
+	for (;;) {
+		retval = ovt_tcm_rmi_read(tcm_hcd,
+				PDT_END_ADDR,
+				&fn_number,
+				sizeof(fn_number));
+		if (retval < 0) {
 			LOGE(tcm_hcd->pdev->dev.parent,
-					"Found F$%02x\n",
-					fn_number);
+					"Failed to read F35 function number\n");
+			break;
+		}
 
-			if (fn_number != RMI_UBL_FN_NUMBER) {
-					LOGE(tcm_hcd->pdev->dev.parent,
-							"Failed to find F$35, try_times = %d\n",
-							retry);
-				if (retry < retry_max) {
-					msleep(100);                   
-                    gpio_set_value(bdata->reset_gpio, 0);
-                    msleep(5);
-                    gpio_set_value(bdata->reset_gpio, 1);        
-                    msleep(5);
-					retry++;
-			goto f35_boot_recheck;
-				}
-				tcm_hcd->is_detected = false;
-				return -ENODEV;
-			}
-	return 0;
+		if (fn_number == RMI_UBL_FN_NUMBER)
+			return 0;
+
+		LOGE(tcm_hcd->pdev->dev.parent,
+				"Found F$%02x instead of F$35, retry = %d\n",
+				fn_number, retry);
+
+		if (retry++ == F35_RETRY_COUNT)
+			break;
+
+		msleep(F35_RETRY_DELAY_MS);
+		ovt_tcm_pulse_reset(tcm_hcd);
+	}
+
+	tcm_hcd->is_detected = false;
+
+	return -ENODEV;
 }
 
 static int ovt_tcm_sensor_detection(struct ovt_tcm_hcd *tcm_hcd)
@@ -3102,8 +3143,7 @@ static int ovt_tcm_sensor_detection(struct ovt_tcm_hcd *tcm_hcd)
 			retval = ovt_tcm_check_f35(tcm_hcd);
 			if (retval < 0) {
 				LOGE(tcm_hcd->pdev->dev.parent,
-					"Failed to read TCM message, default to F35\n");
-				//retval = 0;
+					"Failed to find the sensor in TCM or F35 mode\n");
 				return retval;
 			}
 			tcm_hcd->in_hdl_mode = true;
@@ -3181,6 +3221,19 @@ static int ovt_tcm_sensor_detection(struct ovt_tcm_hcd *tcm_hcd)
 	return 0;
 }
 
+static void ovt_tcm_free_irq(struct ovt_tcm_hcd *tcm_hcd)
+{
+	mutex_lock(&tcm_hcd->irq_en_mutex);
+	if (!irq_freed) {
+		if (tcm_hcd->irq_enabled)
+			disable_irq(tcm_hcd->irq);
+		free_irq(tcm_hcd->irq, tcm_hcd);
+		irq_freed = true;
+		tcm_hcd->irq_enabled = false;
+	}
+	mutex_unlock(&tcm_hcd->irq_en_mutex);
+}
+
 static int ovt_tcm_probe(struct platform_device *pdev)
 {
 	int retval;
@@ -3189,7 +3242,6 @@ static int ovt_tcm_probe(struct platform_device *pdev)
 	const struct ovt_tcm_board_data *bdata;
 	const struct ovt_tcm_hw_interface *hw_if;
 
-	LOGN(&pdev->dev, "omnivision tptd4160 ovt_tcm_probe start.\n");
 	hw_if = pdev->dev.platform_data;
 	if (!hw_if) {
 		LOGE(&pdev->dev,
@@ -3205,14 +3257,13 @@ static int ovt_tcm_probe(struct platform_device *pdev)
 	}
 
 	tcm_hcd = kzalloc(sizeof(*tcm_hcd), GFP_KERNEL);
-	g_tcm_hcd = tcm_hcd;
-
 	if (!tcm_hcd) {
 		LOGE(&pdev->dev,
 				"Failed to allocate memory for tcm_hcd\n");
 		return -ENOMEM;
 	}
 
+	g_tcm_hcd = tcm_hcd;
 	platform_set_drvdata(pdev, tcm_hcd);
 
 	tcm_hcd->pdev = pdev;
@@ -3235,11 +3286,6 @@ static int ovt_tcm_probe(struct platform_device *pdev)
 	tcm_hcd->wakeup_gesture_enabled = false;
 
 	tcm_hcd->read_length = MIN_READ_LENGTH;
-
-	if (bdata->irq_gpio >= 0)
-		tcm_hcd->irq = gpio_to_irq(bdata->irq_gpio);
-	else
-		tcm_hcd->irq = bdata->irq_gpio;
 
 	mutex_init(&tcm_hcd->extif_mutex);
 	mutex_init(&tcm_hcd->reset_mutex);
@@ -3290,6 +3336,20 @@ static int ovt_tcm_probe(struct platform_device *pdev)
 		mod_pool.initialized = true;
 	}
 
+	tpd_gpio_as_int(TPD_PIN_EINT);
+	tpd_gpio_output(bdata->reset_gpio, bdata->reset_on_state);
+	msleep(bdata->reset_active_ms);
+	tpd_gpio_output(bdata->reset_gpio, !bdata->reset_on_state);
+	msleep(bdata->reset_delay_ms);
+
+	ovt_tcm_ws = wakeup_source_register(NULL, "ts-wake-lock");
+	if (!ovt_tcm_ws) {
+		LOGE(tcm_hcd->pdev->dev.parent,
+				"Failed to register wakeup source\n");
+		retval = -ENOMEM;
+		goto err_wakeup_source;
+	}
+
 	/* detect the type of touch controller */
 	retval = ovt_tcm_sensor_detection(tcm_hcd);
 	if (retval < 0) {
@@ -3299,7 +3359,7 @@ static int ovt_tcm_probe(struct platform_device *pdev)
 	}
 
 	sysfs_dir = kobject_create_and_add(PLATFORM_DRIVER_NAME,
-			NULL); //&pdev->dev.kobj);  move to /sys
+			NULL);	/* below /sys */
 	if (!sysfs_dir) {
 		LOGE(tcm_hcd->pdev->dev.parent,
 				"Failed to create sysfs directory\n");
@@ -3310,20 +3370,13 @@ static int ovt_tcm_probe(struct platform_device *pdev)
 	tcm_hcd->sysfs_dir = sysfs_dir;
 
 	for (idx = 0; idx < ARRAY_SIZE(attrs); idx++) {
-		// retval = sysfs_create_file(tcm_hcd->sysfs_dir,
-		retval = sysfs_create_file(&tcm_hcd->pdev->dev.kobj,	//default path
+		retval = sysfs_create_file(tcm_hcd->sysfs_dir,
 				&(*attrs[idx]).attr);
 		if (retval < 0) {
 			LOGE(tcm_hcd->pdev->dev.parent,
 					"Failed to create sysfs file\n");
 			goto err_sysfs_create_file;
 		}
-	}
-
-	retval = sysfs_create_link(NULL, &tcm_hcd->pdev->dev.kobj,"touchscreen");
-	if (retval < 0) {
-		LOGE(tcm_hcd->pdev->dev.parent,
-			"Failed to create sysfs link\n");
 	}
 
 	tcm_hcd->dynamnic_config_sysfs_dir =
@@ -3337,8 +3390,7 @@ static int ovt_tcm_probe(struct platform_device *pdev)
 	}
 
 	for (idx = 0; idx < ARRAY_SIZE(dynamic_config_attrs); idx++) {
-		//retval = sysfs_create_file(tcm_hcd->dynamnic_config_sysfs_dir,
-		retval = sysfs_create_file(&tcm_hcd->pdev->dev.kobj,	//default path
+		retval = sysfs_create_file(tcm_hcd->dynamnic_config_sysfs_dir,
 				&(*dynamic_config_attrs[idx]).attr);
 		if (retval < 0) {
 			LOGE(tcm_hcd->pdev->dev.parent,
@@ -3346,7 +3398,6 @@ static int ovt_tcm_probe(struct platform_device *pdev)
 			goto err_sysfs_create_dynamic_config_file;
 		}
 	}
-
 
 	tcm_hcd->helper.workqueue =
 			create_singlethread_workqueue("ovt_tcm_helper");
@@ -3356,7 +3407,6 @@ static int ovt_tcm_probe(struct platform_device *pdev)
 			create_singlethread_workqueue("ovt_tcm_polling");
 	INIT_DELAYED_WORK(&tcm_hcd->polling_work, ovt_tcm_polling_work);
 
-
 	/* skip the following initialization */
 	/* since the fw is not ready for hdl devices */
 	if (tcm_hcd->in_hdl_mode)
@@ -3364,7 +3414,7 @@ static int ovt_tcm_probe(struct platform_device *pdev)
 
 	/* register and enable the interrupt in probe */
 	/* if this is not the hdl device */
-	retval = tcm_hcd->enable_irq(tcm_hcd, true, NULL);
+	retval = tcm_hcd->enable_irq(tcm_hcd, true, false);
 	if (retval < 0) {
 		LOGE(tcm_hcd->pdev->dev.parent,
 			"Failed to enable interrupt\n");
@@ -3396,10 +3446,14 @@ prepare_modules:
 	mod_pool.tcm_hcd = tcm_hcd;
 	mod_pool.queue_work = true;
 	queue_work(mod_pool.workqueue, &mod_pool.work);
-	LOGN(&pdev->dev, "omnivision tptd4160 ovt_tcm_probe end.\n");
+
+	/* tell the MediaTek framework that the controller was found */
+	tpd_load_status = 1;
+
 	return 0;
 
 err_enable_irq:
+	ovt_tcm_free_irq(tcm_hcd);
 	cancel_delayed_work_sync(&tcm_hcd->polling_work);
 	flush_workqueue(tcm_hcd->polling_workqueue);
 	destroy_workqueue(tcm_hcd->polling_workqueue);
@@ -3426,6 +3480,10 @@ err_sysfs_create_file:
 	kobject_put(tcm_hcd->sysfs_dir);
 
 err_sysfs_create_dir:
+	wakeup_source_unregister(ovt_tcm_ws);
+	ovt_tcm_ws = NULL;
+
+err_wakeup_source:
 	device_init_wakeup(&pdev->dev, 0);
 
 err_alloc_mem:
@@ -3436,7 +3494,9 @@ err_alloc_mem:
 	RELEASE_BUFFER(tcm_hcd->out);
 	RELEASE_BUFFER(tcm_hcd->in);
 
+	g_tcm_hcd = NULL;
 	kfree(tcm_hcd);
+
 	return retval;
 }
 
@@ -3446,15 +3506,20 @@ static int ovt_tcm_remove(struct platform_device *pdev)
 	struct ovt_tcm_module_handler *mod_handler;
 	struct ovt_tcm_module_handler *tmp_handler;
 	struct ovt_tcm_hcd *tcm_hcd = platform_get_drvdata(pdev);
-	const struct ovt_tcm_board_data *bdata = tcm_hcd->hw_if->bdata;
 
-	printk("ovt_tcm_remove enter\n");
-	tcm_hcd->ovt_tcm_driver_removing = 1;
+	tcm_hcd->ovt_tcm_driver_removing = true;
+
+	ovt_tcm_free_irq(tcm_hcd);
 
 	cancel_work_sync(&tcm_hcd->helper.work);
 	flush_workqueue(tcm_hcd->helper.workqueue);
 	destroy_workqueue(tcm_hcd->helper.workqueue);
 
+	/* the work takes the mutex, so wait for it before */
+	mod_pool.queue_work = false;
+	cancel_work_sync(&mod_pool.work);
+	flush_workqueue(mod_pool.workqueue);
+	destroy_workqueue(mod_pool.workqueue);
 
 	mutex_lock(&mod_pool.mutex);
 
@@ -3470,19 +3535,9 @@ static int ovt_tcm_remove(struct platform_device *pdev)
 		}
 	}
 
-	mod_pool.queue_work = false;
-	cancel_work_sync(&mod_pool.work);
-	flush_workqueue(mod_pool.workqueue);
-	destroy_workqueue(mod_pool.workqueue);
-
 	mutex_unlock(&mod_pool.mutex);
 
 	touch_remove(tcm_hcd);
-
-	if (tcm_hcd->irq_enabled && bdata->irq_gpio >= 0) {
-		disable_irq(tcm_hcd->irq);
-		free_irq(tcm_hcd->irq, tcm_hcd);
-	}
 
 	cancel_delayed_work_sync(&tcm_hcd->polling_work);
 	flush_workqueue(tcm_hcd->polling_workqueue);
@@ -3500,6 +3555,9 @@ static int ovt_tcm_remove(struct platform_device *pdev)
 
 	kobject_put(tcm_hcd->sysfs_dir);
 
+	wakeup_source_unregister(ovt_tcm_ws);
+	ovt_tcm_ws = NULL;
+
 	device_init_wakeup(&pdev->dev, 0);
 
 	RELEASE_BUFFER(tcm_hcd->report.buffer);
@@ -3509,6 +3567,7 @@ static int ovt_tcm_remove(struct platform_device *pdev)
 	RELEASE_BUFFER(tcm_hcd->out);
 	RELEASE_BUFFER(tcm_hcd->in);
 
+	g_tcm_hcd = NULL;
 	kfree(tcm_hcd);
 
 	return 0;
@@ -3516,78 +3575,118 @@ static int ovt_tcm_remove(struct platform_device *pdev)
 
 static void ovt_tcm_shutdown(struct platform_device *pdev)
 {
-	int retval;
-
-	retval = ovt_tcm_remove(pdev);
+	ovt_tcm_remove(pdev);
 }
-
-static const struct dev_pm_ops ovt_tcm_dev_pm_ops = {
-	.suspend = ovt_tcm_suspend,
-	.resume = ovt_tcm_resume,
-};
 
 static struct platform_driver ovt_tcm_driver = {
 	.driver = {
 		.name = PLATFORM_DRIVER_NAME,
 		.owner = THIS_MODULE,
-		.pm = &ovt_tcm_dev_pm_ops,
 	},
 	.probe = ovt_tcm_probe,
 	.remove = ovt_tcm_remove,
 	.shutdown = ovt_tcm_shutdown,
 };
 
-static int __init ovt_tcm_module_init(void)
+/* attributes of the touch node, vendor userspace reads these */
+static ssize_t tp_firmware_version_show(struct device *dev,
+		struct device_attribute *attr, char *buf)
 {
-	int retval = 0;
-	retval = get_bootargs(lcd_name, "lcd_name");
-	if ( (!retval) && ((!strstr(lcd_name, LCD_NAME_NEW))&&(!strstr(lcd_name, LCD_NAME_OLD))
-	&&(!strstr(lcd_name, LCD_NAME_LIMU))&&(!strstr(lcd_name, LCD_NAME_td4160b))) )
-	{
-		printk("%s: match %s fail,return\n",__func__,lcd_name);
-		return 0;
-	}
+	if (!g_tcm_hcd)
+		return -ENODEV;
 
-	if (strstr(lcd_name, LCD_NAME_OLD)) {
-		g_firmware_version = 0;
-	} else if (strstr(lcd_name, LCD_NAME_NEW)) {
-		g_firmware_version = 1;
-	} else if (strstr(lcd_name, LCD_NAME_LIMU)) {
-		g_firmware_version = 2;
-	} else if (strstr(lcd_name, LCD_NAME_td4160b)) {
-		g_firmware_version = 3;
-	}
+	return snprintf(buf, PAGE_SIZE, "0x%02x,bv:0x%02x\n",
+			g_tcm_hcd->app_info.customer_config_id[15],
+			g_tcm_hcd->fw_version);
+}
+static DEVICE_ATTR_RO(tp_firmware_version);
 
-	printk("omnivision ovt_tcm_module_init start match %s\n",lcd_name);
-	retval += device_module_init();
-	retval += diag_module_init();
-	retval += recovery_module_init();
-	retval += reflash_module_init();
-	retval += testing_module_init();
-	retval += zeroflash_module_init();
-	retval += ovt_tcm_bus_init();
+static ssize_t tp_vendor_show(struct device *dev,
+		struct device_attribute *attr, char *buf)
+{
+	const char *name = "unknow";
+
+	if (!strcmp(mtkfb_find_lcm_driver(), "panel-tm-td4375-vdo-120hz"))
+		name = "TM_TD4375_01";
+
+	return snprintf(buf, PAGE_SIZE, "%s", name);
+}
+static DEVICE_ATTR_RO(tp_vendor);
+
+static char final_ctp_firmware_version[16] = "0xd";
+
+static ssize_t tp_final_firmware_version_show(struct device *dev,
+		struct device_attribute *attr, char *buf)
+{
+	return snprintf(buf, PAGE_SIZE, "%s\n", final_ctp_firmware_version);
+}
+
+static ssize_t tp_final_firmware_version_store(struct device *dev,
+		struct device_attribute *attr, const char *buf, size_t count)
+{
+	strlcpy(final_ctp_firmware_version, buf,
+			sizeof(final_ctp_firmware_version));
+
+	return count;
+}
+static DEVICE_ATTR(tp_final_firmware_version, 0664,
+		tp_final_firmware_version_show,
+		tp_final_firmware_version_store);
+
+static struct device_attribute *ovt_mtk_attrs[] = {
+	&dev_attr_tp_firmware_version,
+	&dev_attr_tp_vendor,
+	&dev_attr_tp_final_firmware_version,
+};
+
+static int tpd_local_init(void)
+{
+	int retval;
+
+	retval = ovt_tcm_bus_init();
 	if (retval < 0)
 		return retval;
 
-	return platform_driver_register(&ovt_tcm_driver);
+	retval = platform_driver_register(&ovt_tcm_driver);
+	if (retval < 0)
+		ovt_tcm_bus_exit();
+
+	return retval;
+}
+
+static struct tpd_driver_t ovt_mtk_driver = {
+	.tpd_device_name = PLATFORM_DRIVER_NAME,
+	.tpd_local_init = tpd_local_init,
+	.suspend = ovt_mtk_tcm_suspend,
+	.resume = ovt_mtk_tcm_resume,
+	.attrs = {
+		.attr = ovt_mtk_attrs,
+		.num = ARRAY_SIZE(ovt_mtk_attrs),
+	},
+};
+
+static int __init ovt_tcm_module_init(void)
+{
+	tpd_get_dts_info();
+
+	if (tpd_driver_add(&ovt_mtk_driver) < 0) {
+		pr_err("Fail to add ovt tpd driver\n");
+		return -ENODEV;
+	}
+
+	return 0;
 }
 
 static void __exit ovt_tcm_module_exit(void)
 {
+	tpd_driver_remove(&ovt_mtk_driver);
+
 	platform_driver_unregister(&ovt_tcm_driver);
 
 	ovt_tcm_bus_exit();
-	device_module_exit();
-	diag_module_exit();
-	recovery_module_exit();
-	reflash_module_exit();
-	testing_module_exit();
-	zeroflash_module_exit();
-
-	return;
 }
 
-late_initcall(ovt_tcm_module_init);
+module_init(ovt_tcm_module_init);
 module_exit(ovt_tcm_module_exit);
 
 MODULE_AUTHOR("Omnivision, Inc.");

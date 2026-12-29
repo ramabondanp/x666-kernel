@@ -154,8 +154,7 @@ static int recovery_add_romboot_data_entry(unsigned char data);
 STORE_PROTOTYPE(recovery, f35_recovery)
 STORE_PROTOTYPE(recovery, romboot_recovery)
 
-
-static struct device_attribute *attrs[] = {
+static struct kobj_attribute *attrs[] = {
 	ATTRIFY(f35_recovery),
 	ATTRIFY(romboot_recovery),
 };
@@ -173,8 +172,8 @@ static struct bin_attribute bin_attr = {
 	.write = recovery_sysfs_ihex_store,
 };
 
-static ssize_t recovery_sysfs_romboot_recovery_store(struct device *dev,
-		struct device_attribute *attr, const char *buf, size_t count)
+static ssize_t recovery_sysfs_romboot_recovery_store(struct kobject *kobj,
+		struct kobj_attribute *attr, const char *buf, size_t count)
 {
 	unsigned int input;
 	struct ovt_tcm_hcd *tcm_hcd = recovery_hcd->tcm_hcd;
@@ -524,8 +523,8 @@ do_program_exit:
 	return;
 }
 
-static ssize_t recovery_sysfs_f35_recovery_store(struct device *dev,
-		struct device_attribute *attr, const char *buf, size_t count)
+static ssize_t recovery_sysfs_f35_recovery_store(struct kobject *kobj,
+		struct kobj_attribute *attr, const char *buf, size_t count)
 {
 	int retval;
 	unsigned int input;
@@ -1125,7 +1124,7 @@ static int recovery_do_f35_recovery(void)
 	if (recovery_hcd->set_up_recovery_mode)
 		return 0;
 
-	retval = tcm_hcd->enable_irq(tcm_hcd, true, NULL);
+	retval = tcm_hcd->enable_irq(tcm_hcd, true, false);
 	if (retval < 0) {
 		LOGE(tcm_hcd->pdev->dev.parent,
 				"Failed to enable interrupt\n");
@@ -1200,8 +1199,7 @@ static int recovery_init(struct ovt_tcm_hcd *tcm_hcd)
 	}
 
 	for (idx = 0; idx < ARRAY_SIZE(attrs); idx++) {
-		//retval = sysfs_create_file(recovery_hcd->sysfs_dir,
-		retval = sysfs_create_file(&tcm_hcd->pdev->dev.kobj,	//default path
+		retval = sysfs_create_file(recovery_hcd->sysfs_dir,
 				&(*attrs[idx]).attr);
 		if (retval < 0) {
 			LOGE(tcm_hcd->pdev->dev.parent,
@@ -1289,13 +1287,12 @@ static struct ovt_tcm_module_cb recovery_module = {
 	.resume = NULL,
 };
 
-int __init recovery_module_init(void)
+static int __init recovery_module_init(void)
 {
 	return ovt_tcm_add_module(&recovery_module, true);
 }
-EXPORT_SYMBOL(recovery_module_init);
 
-void __exit recovery_module_exit(void)
+static void __exit recovery_module_exit(void)
 {
 	ovt_tcm_add_module(&recovery_module, false);
 
@@ -1303,10 +1300,9 @@ void __exit recovery_module_exit(void)
 
 	return;
 }
-EXPORT_SYMBOL(recovery_module_exit);
 
-// module_init(recovery_module_init);
-// module_exit(recovery_module_exit);
+module_init(recovery_module_init);
+module_exit(recovery_module_exit);
 
 MODULE_AUTHOR("omnivision, Inc.");
 MODULE_DESCRIPTION("omnivision TCM Recovery Module");

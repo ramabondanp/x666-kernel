@@ -38,10 +38,10 @@
 #include <linux/delay.h>
 #include <linux/platform_device.h>
 #include <linux/slab.h>
+#include "tpd.h"
 #if (LINUX_VERSION_CODE >= KERNEL_VERSION(4, 20, 0))
 	#include <linux/sched/signal.h>
 #endif
-#define I2C_MODULE_NAME "omniVision_tcm_i2c"
 #define SPI_MODULE_NAME "omnivision_tcm_spi"
 
 struct ovt_tcm_board_data {
@@ -74,9 +74,6 @@ struct ovt_tcm_board_data {
 #define OMNIVISION_TCM_ID_SUBVERSION 2
 
 #define PLATFORM_DRIVER_NAME "omnivision_tcm"
-
-#define TOUCH_INPUT_NAME "omnivision_tcm_touch"
-#define TOUCH_INPUT_PHYS_PATH "omnivision_tcm/touch_input"
 
 #define WAKEUP_GESTURE (1)
 
@@ -145,31 +142,31 @@ struct ovt_tcm_board_data {
 	((mode == MODE_APPLICATION_FIRMWARE) || (mode == MODE_HOSTDOWNLOAD_FIRMWARE))
 
 #define SHOW_PROTOTYPE(m_name, a_name) \
-static ssize_t CONCAT(m_name##_sysfs, _##a_name##_show)(struct device *dev, \
-		struct device_attribute *attr, char *buf); \
+static ssize_t CONCAT(m_name##_sysfs, _##a_name##_show)(struct kobject *kobj, \
+		struct kobj_attribute *attr, char *buf); \
 \
-static struct device_attribute dev_attr_##a_name = \
+static struct kobj_attribute dev_attr_##a_name = \
 		__ATTR(a_name, S_IRUGO, \
 		CONCAT(m_name##_sysfs, _##a_name##_show), \
 		ovt_tcm_store_error);
 
 #define STORE_PROTOTYPE(m_name, a_name) \
-static ssize_t CONCAT(m_name##_sysfs, _##a_name##_store)(struct device *dev, \
-		struct device_attribute *attr, const char *buf, size_t count); \
+static ssize_t CONCAT(m_name##_sysfs, _##a_name##_store)(struct kobject *kobj, \
+		struct kobj_attribute *attr, const char *buf, size_t count); \
 \
-static struct device_attribute dev_attr_##a_name = \
+static struct kobj_attribute dev_attr_##a_name = \
 		__ATTR(a_name, (S_IWUSR | S_IWGRP), \
 		ovt_tcm_show_error, \
 		CONCAT(m_name##_sysfs, _##a_name##_store));
 
 #define SHOW_STORE_PROTOTYPE(m_name, a_name) \
-static ssize_t CONCAT(m_name##_sysfs, _##a_name##_show)(struct device *dev, \
-		struct device_attribute *attr, char *buf); \
+static ssize_t CONCAT(m_name##_sysfs, _##a_name##_show)(struct kobject *kobj, \
+		struct kobj_attribute *attr, char *buf); \
 \
-static ssize_t CONCAT(m_name##_sysfs, _##a_name##_store)(struct device *dev, \
-		struct device_attribute *attr, const char *buf, size_t count); \
+static ssize_t CONCAT(m_name##_sysfs, _##a_name##_store)(struct kobject *kobj, \
+		struct kobj_attribute *attr, const char *buf, size_t count); \
 \
-static struct device_attribute dev_attr_##a_name = \
+static struct kobj_attribute dev_attr_##a_name = \
 		__ATTR(a_name, (S_IRUGO | S_IWUSR | S_IWGRP), \
 		CONCAT(m_name##_sysfs, _##a_name##_show), \
 		CONCAT(m_name##_sysfs, _##a_name##_store));
@@ -447,6 +444,7 @@ struct ovt_tcm_hcd {
 	wait_queue_head_t reflash_wq;
 	int irq;
 	bool do_polling;
+	bool spi_pins_low;	/* CS and CLK are held low during suspend */
 	bool in_suspend;
 	bool irq_enabled;
 	bool in_hdl_mode;
@@ -461,6 +459,7 @@ struct ovt_tcm_hcd {
 	unsigned int read_length;
 	unsigned int payload_length;
 	unsigned int packrat_number;
+	unsigned int fw_version;	/* version of the downloaded image */
 	unsigned int rd_chunk_size;
 	unsigned int wr_chunk_size;
 	unsigned int app_status;
@@ -567,18 +566,10 @@ void ovt_tcm_bus_exit(void);
 
 extern int ovt_tcm_add_module(struct ovt_tcm_module_cb *mod_cb, bool insert);
 
-extern int g_firmware_version;
+void ovt_tcm_pulse_reset(struct ovt_tcm_hcd *tcm_hcd);
 
-extern int __init device_module_init(void);
-extern int __init diag_module_init(void);
-extern int __init recovery_module_init(void);
-extern int __init reflash_module_init(void);
-extern int __init zeroflash_module_init(void);
-extern void __exit device_module_exit(void);
-extern void __exit diag_module_exit(void);
-extern void __exit recovery_module_exit(void);
-extern void __exit reflash_module_exit(void);
-extern void __exit zeroflash_module_exit(void);
+/* drivers/gpu/drm/mediatek/mtk_dsi.c */
+char *mtkfb_find_lcm_driver(void);
 
 int touch_init(struct ovt_tcm_hcd *tcm_hcd);
 int touch_remove(struct ovt_tcm_hcd *tcm_hcd);
@@ -609,8 +600,8 @@ static inline int ovt_tcm_write(struct ovt_tcm_hcd *tcm_hcd,
 	return tcm_hcd->hw_if->bus_io->write(tcm_hcd, data, length);
 }
 
-static inline ssize_t ovt_tcm_show_error(struct device *dev,
-		struct device_attribute *attr, char *buf)
+static inline ssize_t ovt_tcm_show_error(struct kobject *kobj,
+		struct kobj_attribute *attr, char *buf)
 {
 	pr_err("%s: Attribute not readable\n",
 			__func__);
@@ -618,8 +609,8 @@ static inline ssize_t ovt_tcm_show_error(struct device *dev,
 	return -EPERM;
 }
 
-static inline ssize_t ovt_tcm_store_error(struct device *dev,
-		struct device_attribute *attr, const char *buf, size_t count)
+static inline ssize_t ovt_tcm_store_error(struct kobject *kobj,
+		struct kobj_attribute *attr, const char *buf, size_t count)
 {
 	pr_err("%s: Attribute not writable\n",
 			__func__);

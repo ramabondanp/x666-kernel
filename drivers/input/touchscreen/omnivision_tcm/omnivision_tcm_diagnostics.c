@@ -29,6 +29,7 @@
  * DOLLARS.
  */
 
+#include <linux/sched/signal.h>
 #include "omnivision_tcm_core.h"
 
 #define SYSFS_DIR_NAME "diagnostics"
@@ -66,7 +67,7 @@ SHOW_PROTOTYPE(diag, cols)
 SHOW_PROTOTYPE(diag, hybrid)
 SHOW_PROTOTYPE(diag, buttons)
 
-static struct device_attribute *attrs[] = {
+static struct kobj_attribute *attrs[] = {
 	ATTRIFY(pid),
 	ATTRIFY(size),
 	ATTRIFY(type),
@@ -89,8 +90,8 @@ static struct bin_attribute bin_attr = {
 	.read = diag_sysfs_data_show,
 };
 
-static ssize_t diag_sysfs_pid_store(struct device *dev,
-		struct device_attribute *attr, const char *buf, size_t count)
+static ssize_t diag_sysfs_pid_store(struct kobject *kobj,
+		struct kobj_attribute *attr, const char *buf, size_t count)
 {
 	int retval;
 	unsigned int input;
@@ -122,8 +123,8 @@ exit:
 	return retval;
 }
 
-static ssize_t diag_sysfs_size_show(struct device *dev,
-		struct device_attribute *attr, char *buf)
+static ssize_t diag_sysfs_size_show(struct kobject *kobj,
+		struct kobj_attribute *attr, char *buf)
 {
 	int retval;
 	struct ovt_tcm_hcd *tcm_hcd = diag_hcd->tcm_hcd;
@@ -153,8 +154,8 @@ static ssize_t diag_sysfs_size_show(struct device *dev,
 	return retval;
 }
 
-static ssize_t diag_sysfs_type_store(struct device *dev,
-		struct device_attribute *attr, const char *buf, size_t count)
+static ssize_t diag_sysfs_type_store(struct kobject *kobj,
+		struct kobj_attribute *attr, const char *buf, size_t count)
 {
 	unsigned int input;
 	struct ovt_tcm_hcd *tcm_hcd = diag_hcd->tcm_hcd;
@@ -171,8 +172,8 @@ static ssize_t diag_sysfs_type_store(struct device *dev,
 	return count;
 }
 
-static ssize_t diag_sysfs_rows_show(struct device *dev,
-		struct device_attribute *attr, char *buf)
+static ssize_t diag_sysfs_rows_show(struct kobject *kobj,
+		struct kobj_attribute *attr, char *buf)
 {
 	int retval;
 	unsigned int rows;
@@ -198,8 +199,8 @@ exit:
 	return retval;
 }
 
-static ssize_t diag_sysfs_cols_show(struct device *dev,
-		struct device_attribute *attr, char *buf)
+static ssize_t diag_sysfs_cols_show(struct kobject *kobj,
+		struct kobj_attribute *attr, char *buf)
 {
 	int retval;
 	unsigned int cols;
@@ -225,8 +226,8 @@ exit:
 	return retval;
 }
 
-static ssize_t diag_sysfs_hybrid_show(struct device *dev,
-		struct device_attribute *attr, char *buf)
+static ssize_t diag_sysfs_hybrid_show(struct kobject *kobj,
+		struct kobj_attribute *attr, char *buf)
 {
 	int retval;
 	unsigned int hybrid;
@@ -252,8 +253,8 @@ exit:
 	return retval;
 }
 
-static ssize_t diag_sysfs_buttons_show(struct device *dev,
-		struct device_attribute *attr, char *buf)
+static ssize_t diag_sysfs_buttons_show(struct kobject *kobj,
+		struct kobj_attribute *attr, char *buf)
 {
 	int retval;
 	unsigned int buttons;
@@ -452,8 +453,7 @@ static int diag_init(struct ovt_tcm_hcd *tcm_hcd)
 	}
 
 	for (idx = 0; idx < ARRAY_SIZE(attrs); idx++) {
-		//retval = sysfs_create_file(diag_hcd->sysfs_dir,
-		retval = sysfs_create_file(&tcm_hcd->pdev->dev.kobj,	//default path
+		retval = sysfs_create_file(diag_hcd->sysfs_dir,
 				&(*attrs[idx]).attr);
 		if (retval < 0) {
 			LOGE(tcm_hcd->pdev->dev.parent,
@@ -462,8 +462,7 @@ static int diag_init(struct ovt_tcm_hcd *tcm_hcd)
 		}
 	}
 
-	//retval = sysfs_create_bin_file(diag_hcd->sysfs_dir, &bin_attr);
-	retval = sysfs_create_bin_file(&tcm_hcd->pdev->dev.kobj, &bin_attr);
+	retval = sysfs_create_bin_file(diag_hcd->sysfs_dir, &bin_attr);
 	if (retval < 0) {
 		LOGE(tcm_hcd->pdev->dev.parent,
 				"Failed to create sysfs bin file\n");
@@ -548,13 +547,12 @@ static struct ovt_tcm_module_cb diag_module = {
 	.resume = NULL,
 };
 
-int __init diag_module_init(void)
+static int __init diag_module_init(void)
 {
 	return ovt_tcm_add_module(&diag_module, true);
 }
-EXPORT_SYMBOL(diag_module_init);
 
-void __exit diag_module_exit(void)
+static void __exit diag_module_exit(void)
 {
 	ovt_tcm_add_module(&diag_module, false);
 
@@ -562,10 +560,9 @@ void __exit diag_module_exit(void)
 
 	return;
 }
-EXPORT_SYMBOL(diag_module_exit);
 
-// module_init(diag_module_init);
-// module_exit(diag_module_exit);
+module_init(diag_module_init);
+module_exit(diag_module_exit);
 
 MODULE_AUTHOR("omnivision, Inc.");
 MODULE_DESCRIPTION("omnivision TCM Diagnostics Module");

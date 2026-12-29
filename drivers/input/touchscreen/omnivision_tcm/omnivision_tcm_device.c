@@ -256,7 +256,7 @@ static int device_ioctl(struct inode *inp, struct file *filp, unsigned int cmd,
 		if (arg == 0)
 			retval = tcm_hcd->enable_irq(tcm_hcd, false, true);
 		else if (arg == 1)
-			retval = tcm_hcd->enable_irq(tcm_hcd, true, NULL);
+			retval = tcm_hcd->enable_irq(tcm_hcd, true, false);
 		break;
 	case DEVICE_IOC_RAW:
 		if (arg == 0) {
@@ -685,13 +685,12 @@ static struct ovt_tcm_module_cb device_module = {
 	.resume = NULL,
 };
 
-int __init device_module_init(void)
+static int __init device_module_init(void)
 {
 	return ovt_tcm_add_module(&device_module, true);
 }
-EXPORT_SYMBOL(device_module_init);
 
-void __exit device_module_exit(void)
+static void __exit device_module_exit(void)
 {
 	ovt_tcm_add_module(&device_module, false);
 
@@ -699,10 +698,9 @@ void __exit device_module_exit(void)
 
 	return;
 }
-EXPORT_SYMBOL(device_module_exit);
 
-// module_init(device_module_init);
-// module_exit(device_module_exit);
+module_init(device_module_init);
+module_exit(device_module_exit);
 
 MODULE_AUTHOR("omnivision, Inc.");
 MODULE_DESCRIPTION("omnivision TCM Device Module");

@@ -42,7 +42,7 @@
 
 #define CUSTOM_DIR_NAME "custom"
 
-#define FW_IMAGE_NAME "omnivision/reflash_firmware.img"
+#define FW_IMAGE_NAME "hdl_firmware.img"
 
 #define FW_IMAGE_NAME_MANUAL "omnivision/reflash_firmware_manual.img"
 
@@ -222,7 +222,7 @@ static int reflash_do_reflash(void);
 
 STORE_PROTOTYPE(reflash, reflash)
 
-static struct device_attribute *attrs[] = {
+static struct kobj_attribute *attrs[] = {
 	ATTRIFY(reflash),
 };
 
@@ -304,8 +304,8 @@ static struct bin_attribute bin_attrs[] = {
 	},
 };
 
-static ssize_t reflash_sysfs_reflash_store(struct device *dev,
-		struct device_attribute *attr, const char *buf, size_t count)
+static ssize_t reflash_sysfs_reflash_store(struct kobject *kobj,
+		struct kobj_attribute *attr, const char *buf, size_t count)
 {
 	int retval;
 	unsigned int input;
@@ -1514,7 +1514,6 @@ static int reflash_write_app_firmware(void)
 	return 0;
 }
 
-
 static int reflash_erase_flash(unsigned int page_start, unsigned int page_count)
 {
 	int retval;
@@ -1559,7 +1558,6 @@ static int reflash_erase_flash(unsigned int page_start, unsigned int page_count)
 
 	return 0;
 }
-
 
 static int reflash_erase(unsigned int flash_addr, unsigned int size)
 {
@@ -1674,7 +1672,6 @@ static int reflash_erase_app_firmware(void)
 
 	return 0;
 }
-
 
 static int reflash_update_custom_otp(const unsigned char *data,
 		unsigned int offset, unsigned int datalen)
@@ -2194,7 +2191,6 @@ reset:
 	return retval;
 }
 
-
 static int reflash_do_reflash(void)
 {
 	int retval;
@@ -2348,8 +2344,7 @@ static int reflash_init(struct ovt_tcm_hcd *tcm_hcd)
 	}
 
 	for (idx = 0; idx < ARRAY_SIZE(attrs); idx++) {
-		//retval = sysfs_create_file(reflash_hcd->sysfs_dir,
-		retval = sysfs_create_file(&tcm_hcd->pdev->dev.kobj,	//default path
+		retval = sysfs_create_file(reflash_hcd->sysfs_dir,
 				&(*attrs[idx]).attr);
 		if (retval < 0) {
 			LOGE(tcm_hcd->pdev->dev.parent,
@@ -2491,13 +2486,12 @@ static struct ovt_tcm_module_cb reflash_module = {
 	.resume = NULL,
 };
 
-int __init reflash_module_init(void)
+static int __init reflash_module_init(void)
 {
 	return ovt_tcm_add_module(&reflash_module, true);
 }
-EXPORT_SYMBOL(reflash_module_init);
 
-void __exit reflash_module_exit(void)
+static void __exit reflash_module_exit(void)
 {
 	ovt_tcm_add_module(&reflash_module, false);
 
@@ -2505,10 +2499,9 @@ void __exit reflash_module_exit(void)
 
 	return;
 }
-EXPORT_SYMBOL(reflash_module_exit);
 
-// module_init(reflash_module_init);
-// module_exit(reflash_module_exit);
+module_init(reflash_module_init);
+module_exit(reflash_module_exit);
 
 MODULE_AUTHOR("omnivision, Inc.");
 MODULE_DESCRIPTION("omnivision TCM Reflash Module");
