@@ -1335,6 +1335,20 @@ struct task_struct {
 #endif
 
 	/*
+	 * Fields of the stock X666 kernel. Offsets and sizes come from the
+	 * stock binary. The original names are unknown, so these keep symbol
+	 * CRCs equal to stock. Do not rename.
+	 */
+	unsigned int stock_fre_off_aa8;
+	unsigned int stock_fre_off_aac;
+	unsigned int stock_fre_off_ab0;
+	unsigned int stock_fre_off_ab4;
+	unsigned long stock_fre_off_ab8;
+	unsigned int stock_fre_off_ac0;
+	unsigned int stock_fre_off_ac4;
+	unsigned int stock_fre_ac8_sbof3y1;
+
+	/*
 	 * New fields for task_struct should be added above here, so that
 	 * they are included in the randomized portion of task_struct.
 	 */
