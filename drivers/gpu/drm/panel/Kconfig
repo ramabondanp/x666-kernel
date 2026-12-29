@@ -604,6 +604,19 @@ config DRM_PANEL_JDI_NT36672C_CPHY_VDO_90HZ_RT4801_HFP
 	  resolution and uses 24-bits RGB per pixel. It provides a
 	  MIPI DSI interface to host. Switch 90hz by hfp solution.
 
+config DRM_PANEL_TIANMA_TD4375_VDO_120HZ
+	bool "Tianma TD4375 FHD+ video mode 120 Hz panel"
+	depends on OF
+	depends on DRM_MIPI_DSI
+	depends on DRM_MEDIATEK
+	depends on BACKLIGHT_CLASS_DEVICE
+	depends on I2C=y
+	help
+	  Say Y here to support the Tianma panel with a Synaptics TD4375
+	  controller. It has a resolution of 1080x2408, runs at 60, 90 or
+	  120 Hz and is connected through a MT6382 bridge. The OCP2130
+	  bias supply of the panel is handled by the same driver.
+
 config DRM_PANEL_TIANMA_NT36672C_VDO_120HZ
 	tristate "TIANMA FHD+ vdo mode 120 HZ panel"
 	depends on OF
