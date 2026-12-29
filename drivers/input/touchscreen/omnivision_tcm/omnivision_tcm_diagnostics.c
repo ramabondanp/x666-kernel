@@ -543,13 +543,9 @@ static struct ovt_tcm_module_cb diag_module = {
 	.init = diag_init,
 	.remove = diag_remove,
 	.syncbox = diag_syncbox,
-#ifdef REPORT_NOTIFIER
-	.asyncbox = NULL,
-#endif
 	.reinit = diag_reinit,
 	.suspend = NULL,
 	.resume = NULL,
-	.early_suspend = NULL,
 };
 
 int __init diag_module_init(void)

@@ -1243,21 +1243,6 @@ int touch_reinit(struct ovt_tcm_hcd *tcm_hcd)
 	return retval;
 }
 
-int touch_early_suspend(struct ovt_tcm_hcd *tcm_hcd)
-{
-	if (!touch_hcd)
-		return 0;
-
-	if (tcm_hcd->wakeup_gesture_enabled)
-		touch_hcd->suspend_touch = false;
-	else
-		touch_hcd->suspend_touch = true;
-
-	touch_free_objects();
-
-	return 0;
-}
-
 int touch_suspend(struct ovt_tcm_hcd *tcm_hcd)
 {
 	int retval;

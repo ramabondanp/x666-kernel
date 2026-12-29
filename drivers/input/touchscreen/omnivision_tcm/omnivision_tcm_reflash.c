@@ -1692,10 +1692,6 @@ static int reflash_update_custom_otp(const unsigned char *data,
 		return retval;
 	}
 
-#ifdef WATCHDOG_SW
-	tcm_hcd->update_watchdog(tcm_hcd, false);
-#endif
-
 	temp = le2_to_uint(tcm_hcd->boot_info.custom_otp_start_block);
 	addr = temp * reflash_hcd->write_block_size;
 
@@ -1733,10 +1729,6 @@ run_app_firmware:
 				"Failed to run application firmware\n");
 	}
 
-#ifdef WATCHDOG_SW
-	tcm_hcd->update_watchdog(tcm_hcd, true);
-#endif
-
 	return retval;
 }
 
@@ -1766,10 +1758,6 @@ static int reflash_update_custom_lcm(const unsigned char *data,
 				"Failed to set up flash access\n");
 		return retval;
 	}
-
-#ifdef WATCHDOG_SW
-	tcm_hcd->update_watchdog(tcm_hcd, false);
-#endif
 
 	addr *= reflash_hcd->write_block_size;
 	length *= reflash_hcd->write_block_size;
@@ -1817,10 +1805,6 @@ run_app_firmware:
 		LOGE(tcm_hcd->pdev->dev.parent,
 				"Failed to run application firmware\n");
 	}
-
-#ifdef WATCHDOG_SW
-	tcm_hcd->update_watchdog(tcm_hcd, true);
-#endif
 
 	return retval;
 }
@@ -1852,10 +1836,6 @@ static int reflash_update_custom_oem(const unsigned char *data,
 		return retval;
 	}
 
-#ifdef WATCHDOG_SW
-	tcm_hcd->update_watchdog(tcm_hcd, false);
-#endif
-
 	addr *= reflash_hcd->write_block_size;
 	length *= reflash_hcd->write_block_size;
 
@@ -1903,10 +1883,6 @@ run_app_firmware:
 				"Failed to run application firmware\n");
 	}
 
-#ifdef WATCHDOG_SW
-	tcm_hcd->update_watchdog(tcm_hcd, true);
-#endif
-
 	return retval;
 }
 
@@ -1927,10 +1903,6 @@ static int reflash_update_boot_config(bool lock)
 				"Failed to set up flash access\n");
 		return retval;
 	}
-
-#ifdef WATCHDOG_SW
-	tcm_hcd->update_watchdog(tcm_hcd, false);
-#endif
 
 	retval = reflash_check_boot_config();
 	if (retval < 0) {
@@ -2003,10 +1975,6 @@ reset:
 				"Failed to do reset\n");
 	}
 
-#ifdef WATCHDOG_SW
-	tcm_hcd->update_watchdog(tcm_hcd, true);
-#endif
-
 	return retval;
 }
 
@@ -2021,10 +1989,6 @@ static int reflash_update_app_config(bool do_reset)
 				"Failed to set up flash access\n");
 		return retval;
 	}
-
-#ifdef WATCHDOG_SW
-	tcm_hcd->update_watchdog(tcm_hcd, false);
-#endif
 
 	retval = reflash_check_app_config();
 	if (retval < 0) {
@@ -2068,9 +2032,6 @@ reset:
 	}
 
 exit:
-#ifdef WATCHDOG_SW
-	tcm_hcd->update_watchdog(tcm_hcd, true);
-#endif
 
 	return retval;
 }
@@ -2086,10 +2047,6 @@ static int reflash_update_disp_config(bool do_reset)
 				"Failed to set up flash access\n");
 		return retval;
 	}
-
-#ifdef WATCHDOG_SW
-	tcm_hcd->update_watchdog(tcm_hcd, false);
-#endif
 
 	retval = reflash_check_disp_config();
 	if (retval < 0) {
@@ -2133,9 +2090,6 @@ reset:
 	}
 
 exit:
-#ifdef WATCHDOG_SW
-	tcm_hcd->update_watchdog(tcm_hcd, true);
-#endif
 
 	return retval;
 }
@@ -2151,10 +2105,6 @@ static int reflash_update_prod_test_firmware(void)
 				"Failed to set up flash access\n");
 		return retval;
 	}
-
-#ifdef WATCHDOG_SW
-	tcm_hcd->update_watchdog(tcm_hcd, false);
-#endif
 
 	retval = reflash_check_prod_test_firmware();
 	if (retval < 0) {
@@ -2191,10 +2141,6 @@ reset:
 				"Failed to do reset\n");
 	}
 
-#ifdef WATCHDOG_SW
-	tcm_hcd->update_watchdog(tcm_hcd, true);
-#endif
-
 	return retval;
 }
 
@@ -2209,10 +2155,6 @@ static int reflash_update_app_firmware(void)
 				"Failed to set up flash access\n");
 		return retval;
 	}
-
-#ifdef WATCHDOG_SW
-	tcm_hcd->update_watchdog(tcm_hcd, false);
-#endif
 
 	retval = reflash_check_app_firmware();
 	if (retval < 0) {
@@ -2248,10 +2190,6 @@ reset:
 		LOGE(tcm_hcd->pdev->dev.parent,
 				"Failed to do reset\n");
 	}
-
-#ifdef WATCHDOG_SW
-	tcm_hcd->update_watchdog(tcm_hcd, true);
-#endif
 
 	return retval;
 }
@@ -2337,25 +2275,7 @@ exit:
 static void reflash_startup_work(struct work_struct *work)
 {
 	int retval;
-#ifdef CONFIG_FB
-	unsigned int timeout;
-#endif
 	struct ovt_tcm_hcd *tcm_hcd = reflash_hcd->tcm_hcd;
-
-#ifdef CONFIG_FB
-	// timeout = FB_READY_TIMEOUT_S * 1000 / FB_READY_WAIT_MS;
-
-	// while (tcm_hcd->fb_ready != FB_READY_COUNT) {
-	// 	if (timeout == 0) {
-	// 		LOGE(tcm_hcd->pdev->dev.parent,
-	// 				"Timed out waiting for FB ready\n");
-	// 		return;
-	// 	}
-	// 	msleep(FB_READY_WAIT_MS);
-	// 	timeout--;
-	// }
-	msleep(2000);
-#endif
 
 	pm_stay_awake(&tcm_hcd->pdev->dev);
 
@@ -2566,13 +2486,9 @@ static struct ovt_tcm_module_cb reflash_module = {
 	.init = reflash_init,
 	.remove = reflash_remove,
 	.syncbox = NULL,
-#ifdef REPORT_NOTIFIER
-	.asyncbox = NULL,
-#endif
 	.reinit = reflash_reinit,
 	.suspend = NULL,
 	.resume = NULL,
-	.early_suspend = NULL,
 };
 
 int __init reflash_module_init(void)

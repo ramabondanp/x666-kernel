@@ -261,14 +261,8 @@ static int device_ioctl(struct inode *inp, struct file *filp, unsigned int cmd,
 	case DEVICE_IOC_RAW:
 		if (arg == 0) {
 			device_hcd->raw_mode = false;
-#ifdef WATCHDOG_SW
-			tcm_hcd->update_watchdog(tcm_hcd, true);
-#endif
 		} else if (arg == 1) {
 			device_hcd->raw_mode = true;
-#ifdef WATCHDOG_SW
-			tcm_hcd->update_watchdog(tcm_hcd, false);
-#endif
 		}
 		break;
 	case DEVICE_IOC_CONCURRENT:
@@ -686,13 +680,9 @@ static struct ovt_tcm_module_cb device_module = {
 	.init = device_init,
 	.remove = device_remove,
 	.syncbox = NULL,
-#ifdef REPORT_NOTIFIER
-	.asyncbox = NULL,
-#endif
 	.reinit = device_reinit,
 	.suspend = NULL,
 	.resume = NULL,
-	.early_suspend = NULL,
 };
 
 int __init device_module_init(void)
