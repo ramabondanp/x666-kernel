@@ -59,6 +59,8 @@
 #include "mtk_charger_intf.h"
 #include "mtk_switch_charging.h"
 
+#define LOW_CURRENT_LIMIT	1000000	/* uA */
+
 struct tag_bootmode {
 	u32 size;
 	u32 tag;
@@ -351,6 +353,13 @@ static void swchg_select_charging_current_limit(struct charger_manager *info)
 					pdata->input_current_limit_by_aicl;
 	}
 done:
+	if (IS_ENABLED(CONFIG_MTK_CHARGER_LOW_CURRENT)) {
+		pdata->input_current_limit =
+			min(pdata->input_current_limit, LOW_CURRENT_LIMIT);
+		pdata->charging_current_limit =
+			min(pdata->charging_current_limit, LOW_CURRENT_LIMIT);
+	}
+
 	ret = charger_dev_get_min_charging_current(info->chg1_dev, &ichg1_min);
 	if (ret != -ENOTSUPP && pdata->charging_current_limit < ichg1_min)
 		pdata->charging_current_limit = 0;

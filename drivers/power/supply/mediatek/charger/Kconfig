@@ -33,6 +33,19 @@ config MTK_KERNEL_POWER_OFF_CHARGING
 	  feature.
 	  device won't enter charging mode if config is no.
 
+config MTK_CHARGER_LOW_CURRENT
+	bool "Limit charging to 1 A"
+	depends on MTK_CHARGER
+	depends on !MTK_PUMP_EXPRESS_PLUS_SUPPORT
+	depends on !MTK_PUMP_EXPRESS_PLUS_20_SUPPORT
+	help
+	  Limit the input and the charging current to 1 A, whatever the
+	  device tree, the charger or userspace ask for. USB PD chargers
+	  are used like any other 5 V charger. Use this while the charging
+	  limits of a board are not implemented or tested.
+
+	  If unsure, say N.
+
 config MTK_PUMP_EXPRESS_PLUS_SUPPORT
 	bool "MediaTek PUMP EXPRESS PLUS"
 	depends on MTK_CHARGER
