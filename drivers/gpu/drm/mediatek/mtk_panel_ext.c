@@ -92,6 +92,11 @@ int mtk_panel_detach(struct mtk_panel_ctx *ctx)
 	return 0;
 }
 
+static void mtk_panel_ext_release(void *data)
+{
+	mtk_panel_remove(data);
+}
+
 int mtk_panel_ext_create(struct device *dev,
 			 struct mtk_panel_params *ext_params,
 			 struct mtk_panel_funcs *ext_funcs,
@@ -116,7 +121,8 @@ int mtk_panel_ext_create(struct device *dev,
 	mtk_panel_add(ext_ctx);
 	mtk_panel_attach(ext_ctx, panel);
 
-	return 0;
+	/* The list must not keep the context when the panel goes away. */
+	return devm_add_action_or_reset(dev, mtk_panel_ext_release, ext_ctx);
 }
 
 struct mtk_panel_ext *find_panel_ext(struct drm_panel *panel)
