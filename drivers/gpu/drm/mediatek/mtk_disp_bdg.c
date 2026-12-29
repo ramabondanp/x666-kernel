@@ -5211,6 +5211,8 @@ int bdg_common_init(enum DISP_BDG_ENUM module,
 
 	/* open 26m clk */
 	clk_buf_disp_ctrl(true);
+	/* wait for the clock to settle before the reset is released */
+	mdelay(2);
 	bdg_tx_pull_6382_reset_pin(dsi);
 
 	/* spi init & set low speed */
