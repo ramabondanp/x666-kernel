@@ -410,7 +410,9 @@ static int tpd_probe(struct platform_device *pdev);
 static int tpd_remove(struct platform_device *pdev);
 static struct work_struct tpd_init_work;
 static struct workqueue_struct *tpd_init_workqueue;
-static int tpd_suspend_flag;
+/* serializes suspend and resume, protects tpd_suspend_flag */
+static DEFINE_MUTEX(tpd_suspend_resume);
+static bool tpd_suspend_flag;
 int tpd_register_flag;
 /* global variable definitions */
 struct tpd_device *tpd;
@@ -442,50 +444,42 @@ static struct notifier_block tpd_fb_notifier;
 static void touch_resume_workqueue_callback(struct work_struct *work)
 {
 	TPD_DEBUG("GTP %s\n", __func__);
-	g_tpd_drv->resume(NULL);
-	tpd_suspend_flag = 0;
+	mutex_lock(&tpd_suspend_resume);
+	if (tpd_suspend_flag) {
+		g_tpd_drv->resume(NULL);
+		tpd_suspend_flag = false;
+	}
+	mutex_unlock(&tpd_suspend_resume);
 }
 static int tpd_fb_notifier_callback(
 			struct notifier_block *self,
 			unsigned long event, void *data)
 {
-	struct fb_event *evdata = NULL;
+	struct fb_event *evdata = data;
 	int blank;
-	int err = 0;
 
-	TPD_DEBUG("%s\n", __func__);
-
-	evdata = data;
 	/* If we aren't interested in this event, skip it immediately ... */
-	if (event != FB_EVENT_BLANK)
+	if (event != FB_EVENT_BLANK && event != FB_EARLY_EVENT_BLANK)
 		return 0;
 
 	blank = *(int *)evdata->data;
-	TPD_DMESG("fb_notify(blank=%d)\n", blank);
-	switch (blank) {
-	case FB_BLANK_UNBLANK:
-		TPD_DMESG("LCD ON Notify\n");
-		if (g_tpd_drv && tpd_suspend_flag) {
-			err = queue_work(touch_resume_workqueue,
-						&touch_resume_work);
-			if (!err) {
-				TPD_DMESG("start resume_workqueue failed\n");
-				return err;
-			}
-		}
-		break;
-	case FB_BLANK_POWERDOWN:
+	TPD_DMESG("fb_notify(event=%lx,blank=%x)\n", event, blank);
+
+	/* suspend while the panel is still on, resume once it is back */
+	if (event == FB_EARLY_EVENT_BLANK && blank == FB_BLANK_POWERDOWN) {
 		TPD_DMESG("LCD OFF Notify\n");
+		/* the work takes the mutex, so wait for it before locking */
+		cancel_work_sync(&touch_resume_work);
+		mutex_lock(&tpd_suspend_resume);
 		if (g_tpd_drv && !tpd_suspend_flag) {
-			err = cancel_work_sync(&touch_resume_work);
-			if (!err)
-				TPD_DMESG("cancel resume_workqueue failed\n");
 			g_tpd_drv->suspend(NULL);
+			tpd_suspend_flag = true;
 		}
-		tpd_suspend_flag = 1;
-		break;
-	default:
-		break;
+		mutex_unlock(&tpd_suspend_resume);
+	} else if (event == FB_EVENT_BLANK && blank == FB_BLANK_UNBLANK) {
+		TPD_DMESG("LCD ON Notify\n");
+		if (g_tpd_drv)
+			queue_work(touch_resume_workqueue, &touch_resume_work);
 	}
 	return 0;
 }
