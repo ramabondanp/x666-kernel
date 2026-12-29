@@ -251,6 +251,12 @@ struct lruvec {
 	atomic_long_t			inactive_age;
 	/* Refaults at the time of last reclaim cycle */
 	unsigned long			refaults;
+	/*
+	 * Fields of the stock X666 kernel. Offsets and sizes come from the
+	 * stock binary. The original names are unknown, so these keep symbol
+	 * CRCs equal to stock. Do not rename.
+	 */
+	unsigned long stock_lrutpeanpi;
 #ifdef CONFIG_MEMCG
 	struct pglist_data *pgdat;
 #endif
