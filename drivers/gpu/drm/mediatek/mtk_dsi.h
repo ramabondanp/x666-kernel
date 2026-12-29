@@ -132,6 +132,7 @@ int mtk_dsi_start_vdo_mode(struct mtk_ddp_comp *comp, void *handle);
 void mtk_disp_mutex_trigger(struct mtk_disp_mutex *mutex, void *handle);
 int mtk_dsi_trigger(struct mtk_ddp_comp *comp, void *handle);
 void mtk_output_bdg_enable(struct mtk_dsi *dsi, int force_lcm_update);
+void mtk_output_bdg_disable(struct mtk_dsi *dsi);
 unsigned int _dsi_get_pcw(unsigned long data_rate,
 	unsigned int pcw_ratio);
 

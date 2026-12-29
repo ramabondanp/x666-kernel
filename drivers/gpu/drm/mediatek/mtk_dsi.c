@@ -3075,7 +3075,7 @@ static void mtk_dsi_encoder_disable(struct drm_encoder *encoder)
 	mtk_drm_idlemgr_kick(__func__, crtc, 0);
 	mtk_output_dsi_disable(dsi, false);
 #ifdef CONFIG_MTK_MT6382_BDG
-	bdg_common_deinit(DISP_BDG_DSI0, NULL);
+	mtk_output_bdg_disable(dsi);
 #endif
 
 	CRTC_MMP_EVENT_END(index, dsi_suspend,
@@ -3083,9 +3083,26 @@ static void mtk_dsi_encoder_disable(struct drm_encoder *encoder)
 }
 
 #ifdef CONFIG_MTK_MT6382_BDG
+static void mtk_dsi_panel_power(struct mtk_dsi *dsi, int on)
+{
+	if (!dsi->ext || !dsi->ext->funcs || !dsi->ext->funcs->power_ctrl)
+		return;
+
+	if (dsi->ext->funcs->power_ctrl(dsi->panel, on))
+		DDPPR_ERR("failed to turn panel power %s\n", on ? "on" : "off");
+}
+
+void mtk_output_bdg_disable(struct mtk_dsi *dsi)
+{
+	bdg_common_deinit(DISP_BDG_DSI0, NULL);
+	mtk_dsi_panel_power(dsi, 0);
+}
+
 void mtk_output_bdg_enable(struct mtk_dsi *dsi,
 	int force_lcm_update)
 {
+	mtk_dsi_panel_power(dsi, 1);
+
 	if (need_6382_init) {
 		bdg_common_init(DISP_BDG_DSI0, dsi, NULL);
 		if (dsi->bdg_mipi_hopping_sta)

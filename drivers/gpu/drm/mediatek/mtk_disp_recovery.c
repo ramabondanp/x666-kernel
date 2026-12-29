@@ -440,7 +440,8 @@ static int mtk_drm_esd_recover(struct drm_crtc *crtc)
 
 	mtk_ddp_comp_io_cmd(output_comp, NULL, CONNECTOR_PANEL_DISABLE, NULL);
 #ifdef CONFIG_MTK_MT6382_BDG
-	bdg_common_deinit(DISP_BDG_DSI0, NULL);
+	dsi = container_of(output_comp, struct mtk_dsi, ddp_comp);
+	mtk_output_bdg_disable(dsi);
 #endif
 
 	mtk_drm_crtc_disable(crtc, true);
@@ -456,7 +457,6 @@ static int mtk_drm_esd_recover(struct drm_crtc *crtc)
 	CRTC_MMP_MARK(drm_crtc_index(crtc), esd_recovery, 0, 3);
 
 #ifdef CONFIG_MTK_MT6382_BDG
-	dsi = container_of(output_comp, struct mtk_dsi, ddp_comp);
 	mtk_output_bdg_enable(dsi, false);
 #endif
 	mtk_ddp_comp_io_cmd(output_comp, NULL, CONNECTOR_PANEL_ENABLE, NULL);
