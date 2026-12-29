@@ -6864,6 +6864,21 @@ static const struct of_device_id mtk_dsi_of_match[] = {
 	{},
 };
 
+static char mtkfb_lcm_name[256];
+
+/* name of the panel driver bound to the DSI host, empty before probe */
+char *mtkfb_find_lcm_driver(void)
+{
+	return mtkfb_lcm_name;
+}
+
+static ssize_t lcm_name_show(struct device *dev,
+	struct device_attribute *attr, char *buf)
+{
+	return snprintf(buf, PAGE_SIZE, "%s", mtkfb_lcm_name);
+}
+static DEVICE_ATTR_RO(lcm_name);
+
 static int mtk_dsi_probe(struct platform_device *pdev)
 {
 	struct mtk_dsi *dsi;
@@ -7036,6 +7051,12 @@ static int mtk_dsi_probe(struct platform_device *pdev)
 	platform_set_drvdata(pdev, dsi);
 	DDPINFO("%s-\n", __func__);
 
+	if (dsi->panel && dsi->panel->dev && dsi->panel->dev->driver)
+		strlcpy(mtkfb_lcm_name, dsi->panel->dev->driver->name,
+			sizeof(mtkfb_lcm_name));
+	if (device_create_file(dev, &dev_attr_lcm_name))
+		DDPMSG("register lcm name sysfs fail\n");
+
 	return component_add(&pdev->dev, &mtk_dsi_component_ops);
 error:
 	mipi_dsi_host_unregister(&dsi->host);
@@ -7046,6 +7067,7 @@ static int mtk_dsi_remove(struct platform_device *pdev)
 {
 	struct mtk_dsi *dsi = platform_get_drvdata(pdev);
 
+	device_remove_file(&pdev->dev, &dev_attr_lcm_name);
 	mtk_output_dsi_disable(dsi, false);
 	component_del(&pdev->dev, &mtk_dsi_component_ops);
 

@@ -135,6 +135,7 @@ void mtk_output_bdg_enable(struct mtk_dsi *dsi, int force_lcm_update);
 void mtk_output_bdg_disable(struct mtk_dsi *dsi);
 unsigned int _dsi_get_pcw(unsigned long data_rate,
 	unsigned int pcw_ratio);
+char *mtkfb_find_lcm_driver(void);
 
 #endif
 #endif
