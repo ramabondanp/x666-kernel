@@ -571,6 +571,10 @@ void ovt_tcm_pulse_reset(struct ovt_tcm_hcd *tcm_hcd);
 /* drivers/gpu/drm/mediatek/mtk_dsi.c */
 char *mtkfb_find_lcm_driver(void);
 
+int ovt_tcm_gesture_report(struct input_dev *input_dev, unsigned int id);
+void ovt_tcm_gesture_init(struct ovt_tcm_hcd *tcm_hcd);
+void ovt_tcm_gesture_remove(void);
+
 int touch_init(struct ovt_tcm_hcd *tcm_hcd);
 int touch_remove(struct ovt_tcm_hcd *tcm_hcd);
 int touch_reinit(struct ovt_tcm_hcd *tcm_hcd);

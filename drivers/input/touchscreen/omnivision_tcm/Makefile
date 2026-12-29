@@ -7,7 +7,8 @@ ccflags-y += -I$(srctree)/drivers/input/touchscreen/mediatek
 ccflags-y += -I$(srctree)/drivers/misc/mediatek/include/mt-plat
 ccflags-y += -I$(srctree)/drivers/misc/mediatek/include/mt-plat/$(MTK_PLATFORM)/include
 
-omnivision_tcm_core_module-objs := omnivision_tcm_core.o omnivision_tcm_touch.o
+omnivision_tcm_core_module-objs := omnivision_tcm_core.o omnivision_tcm_touch.o \
+	omnivision_tcm_gesture.o
 
 obj-$(CONFIG_TOUCHSCREEN_OMNIVISION_TCM_SPI) += omnivision_tcm_spi.o
 obj-$(CONFIG_TOUCHSCREEN_OMNIVISION_TCM_CORE) += omnivision_tcm_core_module.o
