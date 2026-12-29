@@ -61,6 +61,7 @@
 extern unsigned long TPD_RES_X;
 extern unsigned long TPD_RES_Y;
 extern int tpd_load_status;	/* 0: failed, 1: success */
+extern int tran_gesture_fun_enable;	/* gestures work while the screen is off */
 extern int tpd_mode;
 extern int tpd_mode_axis;
 extern int tpd_mode_min;

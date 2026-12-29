@@ -669,14 +669,14 @@ static void touch_report(void)
 	object_data = touch_hcd->touch_data.object_data;
 
 #if WAKEUP_GESTURE
-	if (touch_data->gesture_id == GESTURE_DOUBLE_TAP &&
-			 tcm_hcd->in_suspend &&
-			 tcm_hcd->wakeup_gesture_enabled) {
-
-		input_report_key(touch_hcd->input_dev, KEY_WAKEUP, 1);
-		input_sync(touch_hcd->input_dev);
-		input_report_key(touch_hcd->input_dev, KEY_WAKEUP, 0);
-		input_sync(touch_hcd->input_dev);
+	if (touch_data->gesture_id && tcm_hcd->in_suspend &&
+			tcm_hcd->wakeup_gesture_enabled) {
+		retval = ovt_tcm_gesture_report(touch_hcd->input_dev,
+				touch_data->gesture_id);
+		if (retval < 0)
+			LOGI(tcm_hcd->pdev->dev.parent,
+					"Gesture 0x%02x ignored\n",
+					touch_data->gesture_id);
 	}
 #endif
 
@@ -863,6 +863,9 @@ static int touch_set_input_dev(void)
 
 	input_set_capability(touch_hcd->input_dev, EV_KEY, BTN_TOUCH);
 	input_set_capability(touch_hcd->input_dev, EV_KEY, BTN_TOOL_FINGER);
+#if WAKEUP_GESTURE
+	input_set_capability(touch_hcd->input_dev, EV_KEY, KEY_F13);
+#endif
 
 	return touch_set_input_params();
 }
@@ -1086,6 +1089,10 @@ int touch_init(struct ovt_tcm_hcd *tcm_hcd)
 
 	tcm_hcd->report_touch = touch_report;
 
+#if WAKEUP_GESTURE
+	ovt_tcm_gesture_init(tcm_hcd);
+#endif
+
 	return 0;
 
 err_set_input_reporting:
@@ -1105,6 +1112,10 @@ int touch_remove(struct ovt_tcm_hcd *tcm_hcd)
 {
 	if (!touch_hcd)
 		goto exit;
+
+#if WAKEUP_GESTURE
+	ovt_tcm_gesture_remove();
+#endif
 
 	tcm_hcd->report_touch = NULL;
 

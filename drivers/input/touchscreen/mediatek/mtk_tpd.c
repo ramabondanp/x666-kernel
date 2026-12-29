@@ -414,6 +414,7 @@ static struct workqueue_struct *tpd_init_workqueue;
 static DEFINE_MUTEX(tpd_suspend_resume);
 static bool tpd_suspend_flag;
 int tpd_register_flag;
+int tran_gesture_fun_enable;
 /* global variable definitions */
 struct tpd_device *tpd;
 static struct tpd_driver_t tpd_driver_list[TP_DRV_MAX_COUNT];	/* = {0}; */
