@@ -566,12 +566,6 @@ static int tpd_probe(struct platform_device *pdev)
 {
 	int touch_type = 1;	/* 0:R-touch, 1: Cap-touch */
 	int i = 0;
-#ifndef CONFIG_CUSTOM_LCM_X
-#ifdef CONFIG_LCM_WIDTH
-	unsigned long tpd_res_x = 0, tpd_res_y = 0;
-	int ret = 0;
-#endif
-#endif
 
 	TPD_DMESG("enter %s, %d\n", __func__, __LINE__);
 	pr_info("enter %s, %d\n", __func__, __LINE__);
@@ -590,54 +584,9 @@ static int tpd_probe(struct platform_device *pdev)
 		kfree(tpd);
 		return -ENOMEM;
 	}
-	/* TPD_RES_X = simple_strtoul(LCM_WIDTH, NULL, 0); */
-	/* TPD_RES_Y = simple_strtoul(LCM_HEIGHT, NULL, 0); */
-
-	#ifdef CONFIG_MTK_LCM_PHYSICAL_ROTATION
-	if (strncmp(CONFIG_MTK_LCM_PHYSICAL_ROTATION, "90", 2) == 0
-		|| strncmp(CONFIG_MTK_LCM_PHYSICAL_ROTATION, "270", 3) == 0) {
-#ifdef CONFIG_MTK_FB
-/*Fix build errors,as some projects  cannot support these apis while bring up*/
-		TPD_RES_Y = DISP_GetScreenWidth();
-		TPD_RES_X = DISP_GetScreenHeight();
-#endif
-	} else
-    #endif
-	{
-#ifdef CONFIG_CUSTOM_LCM_X
-#ifndef CONFIG_FPGA_EARLY_PORTING
-#if defined(CONFIG_MTK_FB) && defined(CONFIG_MTK_LCM)
-/*Fix build errors,as some projects  cannot support these apis while bring up*/
-		TPD_RES_X = DISP_GetScreenWidth();
-		TPD_RES_Y = DISP_GetScreenHeight();
-#else
-/*for some projects, we do not use mtk framebuffer*/
+	tpd_get_dts_info();
 	TPD_RES_X = tpd_dts_data.tpd_resolution[0];
 	TPD_RES_Y = tpd_dts_data.tpd_resolution[1];
-#endif
-#endif
-#else
-#ifdef CONFIG_LCM_WIDTH
-		ret = kstrtoul(CONFIG_LCM_WIDTH, 0, &tpd_res_x);
-		if (ret < 0) {
-			pr_info("Touch down get lcm_x failed");
-			return ret;
-		}
-		TPD_RES_X = tpd_res_x;
-		ret = kstrtoul(CONFIG_LCM_HEIGHT, 0, &tpd_res_x);
-		if (ret < 0) {
-			pr_info("Touch down get lcm_y failed");
-			return ret;
-		}
-		TPD_RES_Y = tpd_res_y;
-#endif
-#endif
-	}
-
-	if (2560 == TPD_RES_X)
-		TPD_RES_X = 2048;
-	if (1600 == TPD_RES_Y)
-		TPD_RES_Y = 1536;
 	pr_debug("mtk_tpd: TPD_RES_X = %lu, TPD_RES_Y = %lu\n",
 		TPD_RES_X, TPD_RES_Y);
 
@@ -673,6 +622,9 @@ static int tpd_probe(struct platform_device *pdev)
 				TPD_DMESG("%s, tpd_driver_name=%s\n", __func__,
 					  tpd_driver_list[i].tpd_device_name);
 				g_tpd_drv = &tpd_driver_list[i];
+				if (sysfs_create_link(&platform_bus.kobj,
+					&tpd->tpd_dev->kobj, TPD_DEVICE))
+					pr_info("mtk_tpd: sysfs link failed\n");
 				break;
 			}
 		}
@@ -704,9 +656,9 @@ static int tpd_probe(struct platform_device *pdev)
 		set_bit(ABS_MT_POSITION_X, tpd->dev->absbit);
 		set_bit(ABS_MT_POSITION_Y, tpd->dev->absbit);
 		input_set_abs_params(tpd->dev,
-			ABS_MT_POSITION_X, 0, TPD_RES_X, 0, 0);
+			ABS_MT_POSITION_X, 0, TPD_RES_X - 1, 0, 0);
 		input_set_abs_params(tpd->dev,
-			ABS_MT_POSITION_Y, 0, TPD_RES_Y, 0, 0);
+			ABS_MT_POSITION_Y, 0, TPD_RES_Y - 1, 0, 0);
 #if defined(CONFIG_MTK_S3320) || defined(CONFIG_MTK_S3320_47) \
 	|| defined(CONFIG_MTK_S3320_50) || defined(CONFIG_MTK_MIT200) \
 	|| defined(CONFIG_TOUCHSCREEN_SYNAPTICS_S3528) \
