@@ -482,6 +482,13 @@ struct zone {
 	/* free areas of different sizes */
 	struct free_area	free_area[MAX_ORDER];
 
+	/*
+	 * Fields of the stock X666 kernel. Offsets and sizes come from the
+	 * stock binary. The original names are unknown, so these keep symbol
+	 * CRCs equal to stock. Do not rename.
+	 */
+	struct free_area stock_second_free_area_set_reserved_for_layout_only__p_kb9ys[MAX_ORDER];
+
 	/* zone flags, see below */
 	unsigned long		flags;
 
