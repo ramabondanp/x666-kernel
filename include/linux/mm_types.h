@@ -345,6 +345,14 @@ struct vm_area_struct {
 	ANDROID_KABI_RESERVE(2);
 	ANDROID_KABI_RESERVE(3);
 	ANDROID_KABI_RESERVE(4);
+
+	/*
+	 * Fields of the stock X666 kernel. Offsets and sizes come from the
+	 * stock binary. The original names are unknown, so these keep symbol
+	 * CRCs equal to stock. Do not rename.
+	 */
+	unsigned long stock_vm_off_e0;
+	unsigned long stock_vm_e8__yklb7gb;
 } __randomize_layout;
 
 struct core_thread {
