@@ -352,6 +352,15 @@ struct mtk_panel_funcs {
 	void (*hbm_get_state)(struct drm_panel *panel, bool *state);
 	void (*hbm_get_wait_state)(struct drm_panel *panel, bool *wait);
 	bool (*hbm_set_wait_state)(struct drm_panel *panel, bool wait);
+
+	/**
+	 * @power_ctrl:
+	 *
+	 * Turn the supplies of the panel on or off. A panel behind a bridge
+	 * needs them before the bridge starts and until the bridge has
+	 * stopped, so this cannot be done in prepare and unprepare.
+	 */
+	int (*power_ctrl)(struct drm_panel *panel, int on);
 };
 
 void mtk_panel_init(struct mtk_panel_ctx *ctx);
