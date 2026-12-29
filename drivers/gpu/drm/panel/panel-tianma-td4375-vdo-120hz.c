@@ -46,6 +46,9 @@
 #define OCP2130_VNEG		0x01
 #define OCP2130_6V0		0x14
 
+/* drivers/input/touchscreen/mediatek/mtk_tpd.c */
+extern int tran_gesture_fun_enable;
+
 struct td4375 {
 	struct device *dev;
 	struct drm_panel panel;
@@ -579,6 +582,10 @@ static int td4375_power_ctrl(struct drm_panel *panel, int on)
 
 	if (on)
 		return td4375_power_on(ctx);
+
+	/* the touch controller watches for gestures and shares the supplies */
+	if (tran_gesture_fun_enable)
+		return 0;
 
 	td4375_power_off(ctx);
 
