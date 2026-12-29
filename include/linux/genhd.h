@@ -118,6 +118,12 @@ struct hd_struct {
 	struct device __dev;
 	struct kobject *holder_dir;
 	int policy, partno;
+	/*
+	 * Fields of the stock X666 kernel. Offsets and sizes come from the
+	 * stock binary. The original names are unknown, so these keep symbol
+	 * CRCs equal to stock. Do not rename.
+	 */
+	long stock_hdmudapnc;
 	struct partition_meta_info *info;
 #ifdef CONFIG_FAIL_MAKE_REQUEST
 	int make_it_fail;
