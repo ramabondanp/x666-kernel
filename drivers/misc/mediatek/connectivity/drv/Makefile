@@ -9,3 +9,4 @@ export MTK_CONSYS_ADIE := MT6631
 
 obj-$(CONFIG_MTK_COMBO_DRV) += common/
 obj-$(CONFIG_MTK_COMBO_DRV) += connfem/
+obj-$(CONFIG_MTK_COMBO_DRV) += wlan/adaptor/
