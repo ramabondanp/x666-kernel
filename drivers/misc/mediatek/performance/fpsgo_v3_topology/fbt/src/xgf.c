@@ -1976,12 +1976,13 @@ static int xgf_enter_est_runtime(int rpid, struct xgf_render *render,
 {
 	int ret;
 
-	WARN_ON(!xgf_est_runtime_fp);
-
-	if (xgf_est_runtime_fp)
+	/* Only the optional fpsgo.ko sets this, and it runs for every frame. */
+	if (xgf_est_runtime_fp) {
 		ret = xgf_est_runtime_fp(rpid, render, runtime, ts);
-	else
+	} else {
+		pr_warn_once("fpsgo: no frame time estimate without fpsgo.ko\n");
 		ret = -ENOENT;
+	}
 
 	return ret;
 }
