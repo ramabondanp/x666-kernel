@@ -590,6 +590,11 @@ struct IMGSENSOR_SENSOR_LIST
 {T8EV5_SENSOR_ID, SENSOR_DRVNAME_T8EV5_YUV, T8EV5_YUV_SensorInit},
 #endif
 
+#if defined(S5KJN1P740_MIPI_RAW)
+{S5KJN1_SENSOR_ID, SENSOR_DRVNAME_S5KJN1P740_MIPI_RAW,
+	S5KJN1P740_MIPI_RAW_SensorInit},
+#endif
+
 	/*  ADD sensor driver before this line */
 	{0, {0}, NULL}, /* end of list */
 };
