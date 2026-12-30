@@ -1062,9 +1062,28 @@ void do_sw_jeita_state_machine(struct charger_manager *info)
 		sw_jeita->cv = 0;
 	}
 
-	chr_err("[SW_JEITA]preState:%d newState:%d tmp:%d cv:%d\n",
+	switch (sw_jeita->sm) {
+	case TEMP_ABOVE_T4:
+		sw_jeita->cc = info->data.jeita_temp_above_t4_cc;
+		break;
+	case TEMP_T3_TO_T4:
+		sw_jeita->cc = info->data.jeita_temp_t3_to_t4_cc;
+		break;
+	case TEMP_T1_TO_T2:
+		sw_jeita->cc = info->data.jeita_temp_t1_to_t2_cc;
+		break;
+	case TEMP_T0_TO_T1:
+	case TEMP_BELOW_T0:
+		sw_jeita->cc = info->data.jeita_temp_below_t1_cc;
+		break;
+	default:
+		sw_jeita->cc = 0;
+		break;
+	}
+
+	chr_err("[SW_JEITA]preState:%d newState:%d tmp:%d cv:%d cc:%d\n",
 		sw_jeita->pre_sm, sw_jeita->sm, info->battery_temp,
-		sw_jeita->cv);
+		sw_jeita->cv, sw_jeita->cc);
 }
 
 static ssize_t show_sw_jeita(struct device *dev, struct device_attribute *attr,
@@ -2251,6 +2270,16 @@ static int mtk_charger_parse_dt(struct charger_manager *info,
 			JEITA_TEMP_BELOW_T0_CV);
 		info->data.jeita_temp_below_t0_cv = JEITA_TEMP_BELOW_T0_CV;
 	}
+
+	/* optional, a missing property leaves the current unlimited */
+	of_property_read_u32(np, "jeita_temp_above_t4_cc",
+			     &info->data.jeita_temp_above_t4_cc);
+	of_property_read_u32(np, "jeita_temp_t3_to_t4_cc",
+			     &info->data.jeita_temp_t3_to_t4_cc);
+	of_property_read_u32(np, "jeita_temp_t1_to_t2_cc",
+			     &info->data.jeita_temp_t1_to_t2_cc);
+	of_property_read_u32(np, "jeita_temp_below_t1_cc",
+			     &info->data.jeita_temp_below_t1_cc);
 
 	if (of_property_read_u32(np, "temp_t4_thres", &val) >= 0)
 		info->data.temp_t4_thres = val;
