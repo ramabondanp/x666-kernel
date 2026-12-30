@@ -2139,6 +2139,17 @@ config UNUSED_KSYMS_WHITELIST
 
 endif # MODULES
 
+config MODULE_BLOCKLIST
+	string "Modules that must not be loaded"
+	depends on MODULES
+	default ""
+	help
+	  Comma-separated names of modules that the kernel refuses to load.
+	  It has the same effect as the module_blacklist= boot parameter,
+	  but it does not need access to the kernel command line. Use it
+	  for modules on a read-only partition whose drivers are built
+	  into this kernel.
+
 config MODULES_TREE_LOOKUP
 	def_bool y
 	depends on PERF_EVENTS || TRACING || CFI_CLANG

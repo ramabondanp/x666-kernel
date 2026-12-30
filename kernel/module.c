@@ -3365,15 +3365,15 @@ int __weak module_frob_arch_sections(Elf_Ehdr *hdr,
 
 /* module_blacklist is a comma-separated list of module names */
 static char *module_blacklist;
-static bool blacklisted(const char *module_name)
+static bool in_name_list(const char *list, const char *module_name)
 {
 	const char *p;
 	size_t len;
 
-	if (!module_blacklist)
+	if (!list)
 		return false;
 
-	for (p = module_blacklist; *p; p += len) {
+	for (p = list; *p; p += len) {
 		len = strcspn(p, ",");
 		if (strlen(module_name) == len && !memcmp(module_name, p, len))
 			return true;
@@ -3381,6 +3381,12 @@ static bool blacklisted(const char *module_name)
 			len++;
 	}
 	return false;
+}
+
+static bool blacklisted(const char *module_name)
+{
+	return in_name_list(CONFIG_MODULE_BLOCKLIST, module_name) ||
+	       in_name_list(module_blacklist, module_name);
 }
 core_param(module_blacklist, module_blacklist, charp, 0400);
 
