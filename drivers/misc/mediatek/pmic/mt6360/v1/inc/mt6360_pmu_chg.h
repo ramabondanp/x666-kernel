@@ -101,6 +101,12 @@ struct mt6360_chg_platform_data {
 #define MT6360_MASK_DCDTOUTEN	BIT(6)
 #define MT6360_SHFT_DCDTOUTEN	6
 
+/* MT6360_PMU_DPDM_CTRL : 0x28, values used by the stock kernel */
+#define MT6360_DPDM_OFF		(0x00)
+#define MT6360_DPDM_HZ		(0x10)
+#define MT6360_DPDM_DP_0V6	(0x15)
+#define MT6360_DPDM_DP_3V3_DM_0V6	(0x18)
+
 /* MT6360_PMU_USB_STATUS1 : 0x27 */
 #define MT6360_MASK_USB_STATUS	(0x70)
 #define MT6360_SHFT_USB_STATUS	(4)
