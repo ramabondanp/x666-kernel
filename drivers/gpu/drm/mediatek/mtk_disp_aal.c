@@ -141,12 +141,14 @@ static struct DISP_AAL_DISPLAY_SIZE g_aal_size;
 static struct DISP_AAL_DISPLAY_SIZE g_dual_aal_size;
 
 static atomic_t g_aal_panel_type = ATOMIC_INIT(CONFIG_BY_CUSTOM_LIB);
+/* AALService only acts on a command when its ID has changed */
+#define AAL_CONTROL_CMD(ID, CONTROL) (ID << 16 | CONTROL)
 static int g_aal_ess_level = ESS_LEVEL_BY_CUSTOM_LIB;
 static int g_aal_dre_en = DRE_EN_BY_CUSTOM_LIB;
-static int g_aal_ess_en = ESS_EN_BY_CUSTOM_LIB;
+static int g_aal_ess_en = AAL_CONTROL_CMD(1, ESS_OFF);
 static int g_aal_ess_level_cmd_id;
 static int g_aal_dre_en_cmd_id;
-static int g_aal_ess_en_cmd_id;
+static int g_aal_ess_en_cmd_id = 1;
 #define aal_min(a, b)			(((a) < (b)) ? (a) : (b))
 
 static bool isDualPQ;
@@ -3013,7 +3015,6 @@ void disp_aal_set_lcm_type(unsigned int panel_type)
 	AALAPI_LOG("panel_type = %d", panel_type);
 }
 
-#define AAL_CONTROL_CMD(ID, CONTROL) (ID << 16 | CONTROL)
 void disp_aal_set_ess_level(int level)
 {
 	unsigned long flags;
