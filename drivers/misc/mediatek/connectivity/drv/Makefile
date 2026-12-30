@@ -6,7 +6,9 @@
 #
 export TARGET_BUILD_VARIANT := user
 export MTK_CONSYS_ADIE := MT6631
+export BT_PLATFORM := connac1x
 
 obj-$(CONFIG_MTK_COMBO_DRV) += common/
 obj-$(CONFIG_MTK_COMBO_DRV) += connfem/
 obj-$(CONFIG_MTK_COMBO_DRV) += wlan/adaptor/
+obj-$(CONFIG_MTK_COMBO_DRV) += bt/mt66xx/wmt/
