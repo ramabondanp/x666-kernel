@@ -17,5 +17,16 @@ config MTK_FINGERPRINT_SELECT
 	string "sensor type"
 	default "GF318M"
 
+config TRAN_FINGERPRINT
+	bool "FocalTech FT93xx fingerprint sensor (tran_fp)"
+	depends on SPI_MT65XX && REGULATOR && PINCTRL && FB && PM_SLEEP
+	help
+	  Say Y to support the FocalTech FT93xx sensor on the Infinix X666.
+	  The driver identifies the chip over SPI, then gives the vendor HAL
+	  control of its power, reset, interrupt and SPI clock through
+	  /dev/focaltech_fp. Images are read by the trusted application,
+	  never by the kernel.
+
+	  If unsure, say N.
 
 endmenu
