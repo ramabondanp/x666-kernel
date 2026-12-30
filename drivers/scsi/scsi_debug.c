@@ -2533,7 +2533,7 @@ static bool comp_write_worker(u64 lba, u32 num, const u8 *arr)
 	if (!res)
 		return res;
 	if (rest)
-		res = memcmp(fake_storep, arr + ((num - rest) * lb_size),
+		res = !memcmp(fake_storep, arr + ((num - rest) * lb_size),
 			     rest * lb_size);
 	if (!res)
 		return res;
@@ -5366,8 +5366,8 @@ static int __init scsi_debug_init(void)
 		return -EINVAL;
 	}
 
-	if (sdebug_physblk_exp > 15) {
-		pr_err("invalid physblk_exp %u\n", sdebug_physblk_exp);
+	if (sdebug_physblk_exp < 0 || sdebug_physblk_exp > 15) {
+		pr_err("invalid physblk_exp %d\n", sdebug_physblk_exp);
 		return -EINVAL;
 	}
 	if (sdebug_max_luns > 256) {
