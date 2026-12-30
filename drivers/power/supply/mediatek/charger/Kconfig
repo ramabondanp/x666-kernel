@@ -33,16 +33,17 @@ config MTK_KERNEL_POWER_OFF_CHARGING
 	  feature.
 	  device won't enter charging mode if config is no.
 
-config MTK_CHARGER_LOW_CURRENT
-	bool "Limit charging to 1 A"
+config MTK_CHARGER_BASIC_CURRENT
+	bool "Limit charging to the currents of a basic charger"
 	depends on MTK_CHARGER
 	depends on !MTK_PUMP_EXPRESS_PLUS_SUPPORT
 	depends on !MTK_PUMP_EXPRESS_PLUS_20_SUPPORT
 	help
-	  Limit the input and the charging current to 1 A, whatever the
-	  device tree, the charger or userspace ask for. USB PD chargers
-	  are used like any other 5 V charger. Use this while the charging
-	  limits of a board are not implemented or tested.
+	  Limit the input and the charging current to those the device tree
+	  sets for a standard 5 V charger, whatever the charger or userspace
+	  ask for. USB PD chargers are used like any other 5 V charger. Use
+	  this while the fast charging of a board is not implemented or
+	  tested.
 
 	  If unsure, say N.
 

@@ -115,7 +115,7 @@ end:
 static bool mtk_is_pdc_ready(struct charger_manager *info)
 {
 	/* the PD path sets its own currents, stay on the basic one */
-	if (IS_ENABLED(CONFIG_MTK_CHARGER_LOW_CURRENT))
+	if (IS_ENABLED(CONFIG_MTK_CHARGER_BASIC_CURRENT))
 		return false;
 
 	if (info->pd_type == MTK_PD_CONNECT_PE_READY_SNK ||
