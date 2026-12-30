@@ -788,6 +788,15 @@ int charger_dev_enable_bleed_discharge(struct charger_device *charger_dev,
 }
 EXPORT_SYMBOL(charger_dev_enable_bleed_discharge);
 
+int charger_dev_set_hvdcp_9v(struct charger_device *charger_dev, bool high)
+{
+	if (charger_dev != NULL && charger_dev->ops != NULL &&
+	    charger_dev->ops->set_hvdcp_9v)
+		return charger_dev->ops->set_hvdcp_9v(charger_dev, high);
+
+	return -ENOTSUPP;
+}
+
 static DEVICE_ATTR(name, 0444, charger_show_name, NULL);
 
 static struct attribute *charger_class_attrs[] = {

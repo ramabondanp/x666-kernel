@@ -668,6 +668,10 @@ static int mt6360_chgdet_post_process(struct mt6360_pmu_chg_info *mpci)
 	}
 	mpci->attach = attach;
 	dev_info(mpci->dev, "%s: attach = %d\n", __func__, attach);
+	if (IS_ENABLED(CONFIG_MTK_DPDM_TA_SUPPORT) &&
+	    mt6360_pmu_reg_write(mpci->mpi, MT6360_PMU_DPDM_CTRL,
+				 MT6360_DPDM_OFF) < 0)
+		dev_notice(mpci->dev, "%s: reset D+/D- fail\n", __func__);
 	/* Plug out during BC12 */
 	if (!attach) {
 		mpci->chg_type = CHARGER_UNKNOWN;
@@ -1476,6 +1480,32 @@ static int mt6360_enable_hz(struct charger_device *chg_dev, bool en)
 	return ret;
 }
 
+#ifdef CONFIG_MTK_DPDM_TA_SUPPORT
+/* The charger answers 0.6 V on D+ and then expects 3.3 V to supply 9 V. */
+static int mt6360_set_hvdcp_9v(struct charger_device *chg_dev, bool high)
+{
+	struct mt6360_pmu_chg_info *mpci = charger_get_data(chg_dev);
+	int ret;
+
+	if (!high)
+		return mt6360_pmu_reg_write(mpci->mpi, MT6360_PMU_DPDM_CTRL,
+					    MT6360_DPDM_OFF);
+
+	ret = mt6360_pmu_reg_write(mpci->mpi, MT6360_PMU_DPDM_CTRL,
+				   MT6360_DPDM_HZ);
+	if (ret < 0)
+		return ret;
+	msleep(500);
+	ret = mt6360_pmu_reg_write(mpci->mpi, MT6360_PMU_DPDM_CTRL,
+				   MT6360_DPDM_DP_0V6);
+	if (ret < 0)
+		return ret;
+	msleep(1800);
+	return mt6360_pmu_reg_write(mpci->mpi, MT6360_PMU_DPDM_CTRL,
+				    MT6360_DPDM_DP_3V3_DM_0V6);
+}
+#endif /* CONFIG_MTK_DPDM_TA_SUPPORT */
+
 static const u32 otg_oc_table[] = {
 	500000, 700000, 1100000, 1300000, 1800000, 2100000, 2400000, 3000000
 };
@@ -2016,6 +2046,9 @@ static const struct charger_ops mt6360_chg_ops = {
 	.get_ctd_dischg_status = mt6360_get_ctd_dischg_status,
 	.enable_hidden_mode = mt6360_enable_hidden_mode,
 	.enable_hz = mt6360_enable_hz,
+#ifdef CONFIG_MTK_DPDM_TA_SUPPORT
+	.set_hvdcp_9v = mt6360_set_hvdcp_9v,
+#endif
 };
 
 static const struct charger_properties mt6360_chg_props = {
