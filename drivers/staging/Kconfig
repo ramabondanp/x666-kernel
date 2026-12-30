@@ -21,7 +21,6 @@ menuconfig STAGING
 
 	  If in doubt, say N here.
 
-
 if STAGING
 
 source "drivers/staging/wlan-ng/Kconfig"
@@ -121,7 +120,5 @@ source "drivers/staging/mt7621-dts/Kconfig"
 source "drivers/staging/gasket/Kconfig"
 
 source "drivers/staging/axis-fifo/Kconfig"
-
-source "drivers/staging/erofs/Kconfig"
 
 endif # STAGING
