@@ -1495,7 +1495,18 @@ static void GPS_exit(void)
 
 int mtk_wcn_stpgps_drv_init(void)
 {
-	return GPS_init();
+	int ret = GPS_init();
+
+#ifdef MTK_WCN_REMOVE_KERNEL_MODULE
+	/* There is no gps_mod_init() to set up the other devices. */
+#ifdef CONFIG_MTK_GPS_EMI
+	mtk_gps_emi_init();
+#endif
+#ifdef CONFIG_MTK_CONNSYS_DEDICATED_LOG_PATH
+	mtk_gps_fw_log_init();
+#endif
+#endif
+	return ret;
 }
 EXPORT_SYMBOL(mtk_wcn_stpgps_drv_init);
 
@@ -1505,6 +1516,7 @@ void mtk_wcn_stpgps_drv_exit(void)
 }
 EXPORT_SYMBOL(mtk_wcn_stpgps_drv_exit);
 
+#ifndef MTK_WCN_REMOVE_KERNEL_MODULE
 /*****************************************************************************/
 static int __init gps_mod_init(void)
 {
@@ -1534,6 +1546,7 @@ static void __exit gps_mod_exit(void)
 
 module_init(gps_mod_init);
 module_exit(gps_mod_exit);
+#endif
 
 int reference_count_bitmap[2] = {0};
 void GPS_reference_count(enum gps_reference_count_cmd cmd, bool flag, enum gps_data_link_id_enum user)

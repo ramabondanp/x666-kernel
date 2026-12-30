@@ -2142,6 +2142,7 @@ endif # MODULES
 config MODULE_BLOCKLIST
 	string "Modules that must not be loaded"
 	depends on MODULES
+	default "wmt_drv,connfem,fmradio_drv_mt6631,gps_drv,wmt_chrdev_wifi,wlan_drv_gen4m,bt_drv_connac1x" if MTK_COMBO_DRV=y
 	default ""
 	help
 	  Comma-separated names of modules that the kernel refuses to load.

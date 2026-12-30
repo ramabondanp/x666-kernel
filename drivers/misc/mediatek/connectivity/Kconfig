@@ -244,11 +244,14 @@ config MTK_COMBO_DRV
 	tristate "MT6833 connectivity drivers"
 	depends on MTK_COMBO=y && MTK_COMBO_CHIP_CONSYS_6833
 	depends on MTK_GPS_SUPPORT && MTK_BTIF
+	select MTK_COMBO_BT
 	help
 	  Drivers for the connectivity chip inside MT6833 with the MT6631
-	  radio. Say M to build them as modules with the same names as
-	  the modules on the vendor partition. Say N to keep using the
-	  modules from the vendor partition.
+	  radio. Say Y to build them into the kernel, which then refuses
+	  to load the modules on the vendor partition. Say M to build them
+	  as modules with the same names as the modules on the vendor
+	  partition. Say N to keep using the modules from the vendor
+	  partition.
 
 config MTK_COMBO_COMM
 	depends on MTK_COMBO
