@@ -4020,6 +4020,8 @@ static int mtk_charger_probe(struct platform_device *pdev)
 	if (mtk_pe20_init(info) < 0)
 		info->enable_pe_2 = false;
 
+	mtk_dpdm_ta_init(info, pdev->dev.of_node);
+
 	if (mtk_pe40_init(info) == false)
 		info->enable_pe_4 = false;
 
@@ -4099,6 +4101,8 @@ static void mtk_charger_shutdown(struct platform_device *dev)
 {
 	struct charger_manager *info = platform_get_drvdata(dev);
 	int ret;
+
+	mtk_dpdm_ta_reset(info);
 
 	if (mtk_pe20_get_is_connect(info) || mtk_pe_get_is_connect(info)) {
 		if (info->chg2_dev)
