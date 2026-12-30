@@ -12,3 +12,4 @@ obj-$(CONFIG_MTK_COMBO_DRV) += common/
 obj-$(CONFIG_MTK_COMBO_DRV) += connfem/
 obj-$(CONFIG_MTK_COMBO_DRV) += wlan/adaptor/
 obj-$(CONFIG_MTK_COMBO_DRV) += bt/mt66xx/wmt/
+obj-$(CONFIG_MTK_COMBO_DRV) += gps/
