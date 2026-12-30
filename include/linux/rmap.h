@@ -10,6 +10,7 @@
 #include <linux/mm.h>
 #include <linux/rwsem.h>
 #include <linux/memcontrol.h>
+#include <linux/android_kabi.h>
 #include <linux/highmem.h>
 
 extern int isolate_lru_page(struct page *page);
@@ -50,9 +51,7 @@ struct anon_vma {
 	 * This counter is used for making decision about reusing anon_vma
 	 * instead of forking new one. See comments in function anon_vma_clone.
 	 */
-	unsigned long num_children;
-	/* Count of VMAs whose ->anon_vma pointer points to this object. */
-	unsigned long num_active_vmas;
+	_ANDROID_KABI_REPLACE(unsigned degree, unsigned int num_children);
 
 	struct anon_vma *parent;	/* Parent of this anon_vma */
 
@@ -69,6 +68,14 @@ struct anon_vma {
 	struct rb_root_cached rb_root;
 	/* key to tell if a valid anon_vma type */
 	unsigned long private;
+
+#ifndef __GENKSYMS__
+	/*
+	 * Count of VMAs whose ->anon_vma pointer points to this object.
+	 * Last, so that vendor modules find the older members in place.
+	 */
+	unsigned int num_active_vmas;
+#endif
 };
 
 /*
