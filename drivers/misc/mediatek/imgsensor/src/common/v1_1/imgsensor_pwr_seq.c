@@ -1141,6 +1141,20 @@ struct IMGSENSOR_HW_POWER_SEQ sensor_power_sequence[] = {
 		},
 	},
 #endif
+#if defined(S5KJN1P740_MIPI_RAW)
+	{
+		SENSOR_DRVNAME_S5KJN1P740_MIPI_RAW,
+		{
+			{PDN, Vol_High, 0},
+			{SensorMCLK, Vol_High, 0},
+			{RST, Vol_Low, 1},
+			{DOVDD, Vol_1800, 0},
+			{DVDD, Vol_1100, 2},
+			{AVDD, Vol_2800, 2},
+			{RST, Vol_High, 5}
+		},
+	},
+#endif
 
 	/* add new sensor before this line */
 	{NULL,},
