@@ -450,11 +450,18 @@ static int axiDmaSetup(struct platform_device *pdev,
 	ret = _init_resv_mem(pdev);
 	if (ret)
 		goto exit;
-	ret = of_reserved_mem_device_init(&pdev->dev);
-	if (ret) {
-		DBGLOG(INIT, ERROR, "of_reserved_mem_device_init failed(%d).\n",
+	/*
+	 * The OF platform code already attaches the first memory-region when
+	 * it creates the device, and a device can only have one coherent pool.
+	 */
+	if (!pdev->dev.dma_mem) {
+		ret = of_reserved_mem_device_init(&pdev->dev);
+		if (ret) {
+			DBGLOG(INIT, ERROR,
+				"of_reserved_mem_device_init failed(%d).\n",
 				ret);
-		goto exit;
+			goto exit;
+		}
 	}
 #else
 	ret = of_dma_configure(&pdev->dev, pdev->dev.of_node, true);
