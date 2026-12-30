@@ -1543,6 +1543,55 @@ static INT32 wmt_plat_tdm_req_ctrl(ENUM_PIN_STATE state)
 }
 #endif
 
+/* The FM antenna path of the X666 is switched by one GPIO */
+static struct pinctrl *fm_pinctrl;
+static struct pinctrl_state *fm_ena_low;
+static struct pinctrl_state *fm_ena_high;
+
+int fm_gpio_init(void)
+{
+	struct pinctrl_state *low, *high;
+	struct pinctrl *pinctrl = mtk_wcn_consys_get_pinctrl();
+
+	if (!pinctrl) {
+		WMT_PLAT_PR_ERR("get consys pinctrl fail\n");
+		return -ENODEV;
+	}
+
+	low = pinctrl_lookup_state(pinctrl, "fm_ena_0");
+	if (IS_ERR(low)) {
+		WMT_PLAT_PR_ERR("Cannot find fm_ena_0 pin state!\n");
+		return PTR_ERR(low);
+	}
+
+	high = pinctrl_lookup_state(pinctrl, "fm_ena_1");
+	if (IS_ERR(high)) {
+		WMT_PLAT_PR_ERR("Cannot find fm_ena_1 pin state!\n");
+		return PTR_ERR(high);
+	}
+
+	fm_ena_low = low;
+	fm_ena_high = high;
+	fm_pinctrl = pinctrl;
+
+	return 0;
+}
+EXPORT_SYMBOL(fm_gpio_init);
+
+void BIRD_FM_EN(void)
+{
+	if (fm_pinctrl && pinctrl_select_state(fm_pinctrl, fm_ena_high))
+		WMT_PLAT_PR_ERR("set fm_ena_1 fail\n");
+}
+EXPORT_SYMBOL(BIRD_FM_EN);
+
+void BIRD_FM_UNANBLE(void)
+{
+	if (fm_pinctrl && pinctrl_select_state(fm_pinctrl, fm_ena_low))
+		WMT_PLAT_PR_ERR("set fm_ena_0 fail\n");
+}
+EXPORT_SYMBOL(BIRD_FM_UNANBLE);
+
 INT32 wmt_plat_wake_lock_ctrl(ENUM_WL_OP opId)
 {
 	static INT32 counter;
