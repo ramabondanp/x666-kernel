@@ -7,9 +7,12 @@
 export TARGET_BUILD_VARIANT := user
 export MTK_CONSYS_ADIE := MT6631
 export BT_PLATFORM := connac1x
+export CFG_FM_PLAT := mt6631
+export CFG_FM_CHIP := mt6631
 
 obj-$(CONFIG_MTK_COMBO_DRV) += common/
 obj-$(CONFIG_MTK_COMBO_DRV) += connfem/
 obj-$(CONFIG_MTK_COMBO_DRV) += wlan/adaptor/
 obj-$(CONFIG_MTK_COMBO_DRV) += bt/mt66xx/wmt/
 obj-$(CONFIG_MTK_COMBO_DRV) += gps/
+obj-$(CONFIG_MTK_COMBO_DRV) += fmradio/
