@@ -1,0 +1,10 @@
+# SPDX-License-Identifier: GPL-2.0
+#
+# Drivers for the MediaTek connectivity chip inside MT6833 with the
+# MT6631 radio. The Android build passes the options below to each
+# directory. No other combination is supported.
+#
+export TARGET_BUILD_VARIANT := user
+export MTK_CONSYS_ADIE := MT6631
+
+obj-$(CONFIG_MTK_COMBO_DRV) += common/

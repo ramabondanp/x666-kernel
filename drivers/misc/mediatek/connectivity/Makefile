@@ -38,6 +38,8 @@ endif
     MODULE_NAME := connadp
     obj-$(CONFIG_MTK_COMBO) += $(MODULE_NAME).o
 
+    obj-$(CONFIG_MTK_COMBO_DRV) += drv/
+
     $(MODULE_NAME)-objs += common/connectivity_build_in_adapter.o
     $(MODULE_NAME)-objs += common/wmt_build_in_adapter.o
     $(MODULE_NAME)-objs += power_throttling/adapter.o
