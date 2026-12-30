@@ -443,6 +443,10 @@ extern MTK_WCN_BOOL mtk_wmt_gps_l5_suspend_ctrl(MTK_WCN_BOOL suspend);
 extern INT32 mtk_wcn_wmt_mpu_lock_aquire(VOID);
 extern VOID mtk_wcn_wmt_mpu_lock_release(VOID);
 
+extern int fm_gpio_init(void);
+extern void BIRD_FM_EN(void);
+extern void BIRD_FM_UNANBLE(void);
+
 /*******************************************************************************
 *                              F U N C T I O N S
 ********************************************************************************

@@ -244,12 +244,24 @@ static bool mt6631_do_SPI_hopping_64M(unsigned short freq)
 	return flag_spi_hopping;
 }
 
+static bool fm_gpio_ready;
+
+static void mt6631_gpio_init(void)
+{
+	if (!fm_gpio_ready)
+		fm_gpio_ready = !fm_gpio_init();
+}
+
 static signed int mt6631_pwron(signed int data)
 {
+	mt6631_gpio_init();
+
 	if (mtk_wcn_wmt_func_on(WMTDRV_TYPE_FM) == MTK_WCN_BOOL_FALSE) {
 		WCN_DBG(FM_ERR | CHIP, "WMT turn on FM Fail!\n");
 		return -FM_ELINK;
 	}
+
+	BIRD_FM_EN();
 
 	WCN_DBG(FM_NTC | CHIP, "WMT turn on FM OK!\n");
 	return 0;
@@ -261,6 +273,8 @@ static signed int mt6631_pwroff(signed int data)
 		WCN_DBG(FM_ERR | CHIP, "WMT turn off FM Fail!\n");
 		return -FM_ELINK;
 	}
+
+	BIRD_FM_UNANBLE();
 
 	WCN_DBG(FM_NTC | CHIP, "WMT turn off FM OK!\n");
 	return 0;
@@ -281,10 +295,15 @@ static signed int mt6631_SetAntennaType(signed int type)
 	WCN_DBG(FM_DBG | CHIP, "set ana to %s\n", type ? "short" : "long");
 	fm_reg_read(FM_MAIN_CG2_CTRL, &dataRead);
 
-	if (type)
+	mt6631_gpio_init();
+
+	if (type) {
+		BIRD_FM_EN();
 		dataRead |= ANTENNA_TYPE;
-	else
+	} else {
+		BIRD_FM_UNANBLE();
 		dataRead &= (~ANTENNA_TYPE);
+	}
 
 	fm_reg_write(FM_MAIN_CG2_CTRL, dataRead);
 
