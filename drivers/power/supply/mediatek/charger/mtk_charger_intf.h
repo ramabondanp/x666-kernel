@@ -130,6 +130,7 @@ struct sw_jeita_data {
 	int sm;
 	int pre_sm;
 	int cv;
+	int cc;		/* charging current limit in uA, 0 if none */
 	bool charging;
 	bool error_recovery_flag;
 };
@@ -182,6 +183,10 @@ struct charger_custom_data {
 	int jeita_temp_t1_to_t2_cv;
 	int jeita_temp_t0_to_t1_cv;
 	int jeita_temp_below_t0_cv;
+	int jeita_temp_above_t4_cc;
+	int jeita_temp_t3_to_t4_cc;
+	int jeita_temp_t1_to_t2_cc;
+	int jeita_temp_below_t1_cc;
 	int temp_t4_thres;
 	int temp_t4_thres_minus_x_degree;
 	int temp_t3_thres;

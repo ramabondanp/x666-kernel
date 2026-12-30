@@ -353,6 +353,10 @@ static void swchg_select_charging_current_limit(struct charger_manager *info)
 					pdata->input_current_limit_by_aicl;
 	}
 done:
+	if (info->enable_sw_jeita && info->sw_jeita.cc > 0)
+		pdata->charging_current_limit =
+			min(pdata->charging_current_limit, info->sw_jeita.cc);
+
 	if (IS_ENABLED(CONFIG_MTK_CHARGER_LOW_CURRENT)) {
 		pdata->input_current_limit =
 			min(pdata->input_current_limit, LOW_CURRENT_LIMIT);
