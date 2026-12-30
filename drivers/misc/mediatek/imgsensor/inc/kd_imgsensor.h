@@ -360,6 +360,7 @@
 #define GC02M0_SENSOR_ID1                       0x02d1
 #define GC02M0_SENSOR_ID2                       0x02d2
 #define S5KJN1_SENSOR_ID                        0x38e1
+#define GC08A3_SENSOR_ID                        0x08a3
 #define GC02K0_SENSOR_ID                        0x2385
 #define OV16A10_SENSOR_ID                       0x561641
 #define GC02M1B_SENSOR_ID                       0x02e0
@@ -589,6 +590,7 @@
 #define SENSOR_DRVNAME_OV13B10_MIPI_RAW         "ov13b10_mipi_raw"
 #define SENSOR_DRVNAME_OV02B10_MIPI_RAW         "ov02b10_mipi_raw"
 #define SENSOR_DRVNAME_S5KJN1P740_MIPI_RAW      "s5kjn1p740_mipi_raw"
+#define SENSOR_DRVNAME_GC08A3P740_MIPI_RAW      "gc08a3p740_mipi_raw"
 
 /******************************************************************************
  *

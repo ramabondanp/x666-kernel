@@ -7,6 +7,7 @@
 #include "cam_cal_list.h"
 #include "eeprom_i2c_common_driver.h"
 #include "eeprom_i2c_custom_driver.h"
+#include "gc08a3_otp.h"
 #include "kd_imgsensor.h"
 
 #define MAX_EEPROM_SIZE_16K 0x4000
@@ -29,6 +30,10 @@ struct stCAM_CAL_LIST_STRUCT g_camCalList[] = {
 	{IMX386_MONO_SENSOR_ID, 0xA0, Common_read_region},
 	{IMX499_SENSOR_ID, 0xA0, Common_read_region},
 	{S5KJN1_SENSOR_ID, 0xA0, Common_read_region, MAX_EEPROM_SIZE_16K},
+#ifdef GC08A3P740_MIPI_RAW
+	/* This sensor has no EEPROM, its driver reads the internal memory */
+	{GC08A3_SENSOR_ID, 0x24, gc08a3_read_region, MAX_EEPROM_SIZE_16K},
+#endif
 	/*  ADD before this line */
 	{0, 0, 0}       /*end of list */
 };
