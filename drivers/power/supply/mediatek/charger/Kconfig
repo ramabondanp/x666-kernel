@@ -77,6 +77,19 @@ config MTK_PUMP_EXPRESS_50_SUPPORT
 	  Set Yes to enable PE5.0
 	  Set No to disable PE5.0
 
+config MTK_DPDM_TA_SUPPORT
+	bool "Fast charging with HVDCP 2.0 chargers"
+	depends on MTK_CHARGER
+	help
+	  Ask HVDCP 2.0 chargers, also sold as Quick Charge 2.0, for 9 V
+	  through the USB data lines. The device tree property enable_hvdcp20
+	  turns it on for a board, and the charger driver has to implement
+	  set_hvdcp_9v.
+
+	  With MTK_CHARGER_BASIC_CURRENT the voltage is raised, but the
+	  currents stay at those of a basic charger. Say Y only if the
+	  limits of the board are known. If unsure, say N.
+
 config MTK_DUAL_CHARGER_SUPPORT
 	bool "MediaTek dual charger support"
 	depends on MTK_CHARGER

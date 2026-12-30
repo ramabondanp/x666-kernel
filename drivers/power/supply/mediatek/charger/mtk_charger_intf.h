@@ -26,6 +26,7 @@ struct charger_manager;
 struct charger_data;
 #include "mtk_pe_intf.h"
 #include "mtk_pe20_intf.h"
+#include "mtk_dpdm_ta.h"
 #include "mtk_pe40_intf.h"
 #include "mtk_pe50_intf.h"
 #include "mtk_pdc_intf.h"
@@ -368,6 +369,9 @@ struct charger_manager {
 	/* pe 2.0 */
 	bool enable_pe_2;
 	struct mtk_pe20 pe2;
+
+	/* HVDCP 2.0 */
+	struct mtk_dpdm_ta dpdm_ta[NR_DPDM_TA];
 
 	/* pe 4.0 */
 	bool enable_pe_4;
