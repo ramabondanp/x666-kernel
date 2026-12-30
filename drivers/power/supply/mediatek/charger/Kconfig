@@ -41,9 +41,9 @@ config MTK_CHARGER_BASIC_CURRENT
 	help
 	  Limit the input and the charging current to those the device tree
 	  sets for a standard 5 V charger, whatever the charger or userspace
-	  ask for. USB PD chargers are used like any other 5 V charger. Use
-	  this while the fast charging of a board is not implemented or
-	  tested.
+	  ask for. USB PD chargers stay at 5 V, but use the charging current
+	  for USB PD. Use this while the fast charging of a board is not
+	  implemented or tested.
 
 	  If unsure, say N.
 

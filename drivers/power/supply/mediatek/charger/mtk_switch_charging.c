@@ -371,6 +371,8 @@ done:
 			    info->data.ac_charger_input_current);
 		pdata->charging_current_limit =
 			min(pdata->charging_current_limit,
+			    mtk_pdc_check_charger(info) ?
+			    info->data.pd_charger_current :
 			    info->data.ac_charger_current);
 	}
 

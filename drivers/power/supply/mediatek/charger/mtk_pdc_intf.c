@@ -114,10 +114,6 @@ end:
 
 static bool mtk_is_pdc_ready(struct charger_manager *info)
 {
-	/* the PD path sets its own currents, stay on the basic one */
-	if (IS_ENABLED(CONFIG_MTK_CHARGER_BASIC_CURRENT))
-		return false;
-
 	if (info->pd_type == MTK_PD_CONNECT_PE_READY_SNK ||
 		info->pd_type == MTK_PD_CONNECT_PE_READY_SNK_PD30)
 		return true;
@@ -145,7 +141,8 @@ void mtk_pdc_plugout_reset(struct charger_manager *info)
 
 void mtk_pdc_set_max_watt(struct charger_manager *info, int watt)
 {
-	info->pdc.vbus_h = 10000;
+	if (!IS_ENABLED(CONFIG_MTK_CHARGER_BASIC_CURRENT))
+		info->pdc.vbus_h = 10000;
 	info->pdc.pdc_max_watt_setting = watt;
 }
 
@@ -395,7 +392,8 @@ void mtk_pdc_get_reset_idx(struct charger_manager *info)
 
 	cap = &pd->cap;
 
-	if (pd->pd_reset_idx == -1) {
+	if (pd->pd_reset_idx == -1 || pd->pd_reset_idx >= cap->nr ||
+	    cap->max_mv[pd->pd_reset_idx] > pd->vbus_h) {
 		for (i = 0; i < cap->nr; i++) {
 
 			if (cap->min_mv[i] < pd->vbus_l ||
@@ -525,6 +523,14 @@ int mtk_pdc_get_setting(struct charger_manager *info, int *newvbus, int *newcur,
 		buck = false;
 	}
 
+	/*
+	 * The first contract may be above the limit of the board, and the
+	 * indexes are outdated if the charger changed its list.
+	 */
+	if (*newidx < 0 || *newidx >= cap->nr ||
+	    cap->max_mv[*newidx] > pd->vbus_h)
+		goto reset;
+
 	*newvbus = cap->max_mv[*newidx];
 	*newcur = cap->ma[*newidx];
 
@@ -577,6 +583,8 @@ bool mtk_pdc_init(struct charger_manager *info)
 	info->pdc.pd_buck_idx = 0;
 	info->pdc.vbus_l = info->data.pd_vbus_low_bound / 1000;
 	info->pdc.vbus_h = info->data.pd_vbus_upper_bound / 1000;
+	if (IS_ENABLED(CONFIG_MTK_CHARGER_BASIC_CURRENT))
+		info->pdc.vbus_h = min(info->pdc.vbus_h, 5000);
 
 	return true;
 }
