@@ -283,6 +283,9 @@ static int innolux_panel_probe(struct mipi_dsi_device *dsi)
 		return err;
 
 	err = mipi_dsi_attach(dsi);
+	if (err < 0)
+		innolux_panel_del(innolux);
+
 	return err;
 }
 
