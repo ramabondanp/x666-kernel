@@ -876,7 +876,7 @@ int charger_enable_vbus_ovp(struct charger_manager *pinfo, bool enable)
 	if (enable)
 		sw_ovp = pinfo->data.max_charger_voltage_setting;
 	else
-		sw_ovp = 15000000;
+		sw_ovp = 10500000;
 
 	/* Enable/Disable SW OVP status */
 	pinfo->data.max_charger_voltage = sw_ovp;
