@@ -17,7 +17,9 @@
 #include <linux/atomic.h>
 #include <linux/wait.h>
 #include <linux/kthread.h>
+#include <linux/gpio.h>
 #include <linux/of.h>
+#include <linux/of_gpio.h>
 #include <linux/phy/phy.h>
 
 #include "../inc/mt6360_pmu.h"
@@ -68,6 +70,9 @@ static const char * const mt6360_adc_chan_list[] = {
 
 struct mt6360_pmu_chg_info {
 	struct device *dev;
+#ifdef CONFIG_MTK_DPDM_TA_SUPPORT
+	int tc30_gpio;	/* negative if the board has none */
+#endif
 	struct mt6360_pmu_info *mpi;
 	struct iio_channel *channels[MT6360_ADC_MAX];
 	struct power_supply *psy;
@@ -1504,6 +1509,44 @@ static int mt6360_set_hvdcp_9v(struct charger_device *chg_dev, bool high)
 	return mt6360_pmu_reg_write(mpci->mpi, MT6360_PMU_DPDM_CTRL,
 				    MT6360_DPDM_DP_3V3_DM_0V6);
 }
+
+/* A TC30 charger supplies 7.5 V while this pin drives D-. */
+static int mt6360_set_tc30_7v5(struct charger_device *chg_dev, bool high)
+{
+	struct mt6360_pmu_chg_info *mpci = charger_get_data(chg_dev);
+
+	if (!gpio_is_valid(mpci->tc30_gpio))
+		return -ENOTSUPP;
+	return gpio_direction_output(mpci->tc30_gpio, high);
+}
+
+static void mt6360_tc30_init(struct mt6360_pmu_chg_info *mpci)
+{
+	int ret;
+
+	mpci->tc30_gpio = of_get_named_gpio(mpci->dev->parent->of_node,
+					    "mt6360,tc30_dm_gpio", 0);
+	if (!gpio_is_valid(mpci->tc30_gpio))
+		return;
+
+	ret = devm_gpio_request_one(mpci->dev, mpci->tc30_gpio,
+				    GPIOF_OUT_INIT_LOW, "tc30_dm_gpio");
+	if (ret < 0) {
+		dev_err(mpci->dev, "%s: request gpio fail (%d)\n",
+			__func__, ret);
+		mpci->tc30_gpio = -ENODEV;
+	}
+}
+#else
+static inline int mt6360_set_tc30_7v5(struct charger_device *chg_dev,
+				      bool high)
+{
+	return -ENOTSUPP;
+}
+
+static inline void mt6360_tc30_init(struct mt6360_pmu_chg_info *mpci)
+{
+}
 #endif /* CONFIG_MTK_DPDM_TA_SUPPORT */
 
 static const u32 otg_oc_table[] = {
@@ -1910,6 +1953,9 @@ static int mt6360_plug_out(struct charger_device *chg_dev)
 
 	dev_dbg(mpci->dev, "%s\n", __func__);
 
+	/* Free D- so that the next charger is detected correctly */
+	mt6360_set_tc30_7v5(chg_dev, false);
+
 	ret = mt6360_enable_wdt(mpci, false);
 	if (ret < 0) {
 		dev_err(mpci->dev, "%s: disable wdt failed\n", __func__);
@@ -2048,6 +2094,7 @@ static const struct charger_ops mt6360_chg_ops = {
 	.enable_hz = mt6360_enable_hz,
 #ifdef CONFIG_MTK_DPDM_TA_SUPPORT
 	.set_hvdcp_9v = mt6360_set_hvdcp_9v,
+	.set_tc30_7v5 = mt6360_set_tc30_7v5,
 #endif
 };
 
@@ -2958,6 +3005,8 @@ static int mt6360_pmu_chg_probe(struct platform_device *pdev)
 	atomic_set(&mpci->mivr_cnt, 0);
 	init_waitqueue_head(&mpci->waitq);
 	platform_set_drvdata(pdev, mpci);
+
+	mt6360_tc30_init(mpci);
 
 	/* apply platform data */
 	ret = mt6360_chg_apply_pdata(mpci, pdata);

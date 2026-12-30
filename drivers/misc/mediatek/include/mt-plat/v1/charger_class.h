@@ -172,6 +172,9 @@ struct charger_ops {
 
 	/* HVDCP 2.0 */
 	int (*set_hvdcp_9v)(struct charger_device *dev, bool high);
+
+	/* TC30 */
+	int (*set_tc30_7v5)(struct charger_device *dev, bool high);
 };
 
 static inline void *charger_dev_get_drvdata(
@@ -346,6 +349,9 @@ extern int charger_dev_enable_bleed_discharge(struct charger_device *dev,
 
 /* HVDCP 2.0 */
 extern int charger_dev_set_hvdcp_9v(struct charger_device *dev, bool high);
+
+/* TC30 */
+extern int charger_dev_set_tc30_7v5(struct charger_device *dev, bool high);
 
 /* For buck1 FPWM */
 extern int charger_dev_enable_hidden_mode(struct charger_device *dev, bool en);

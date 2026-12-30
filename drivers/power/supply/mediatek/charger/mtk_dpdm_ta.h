@@ -8,6 +8,7 @@ struct device_node;
 struct mtk_dpdm_ta_desc;
 
 enum mtk_dpdm_ta_type {
+	DPDM_TA_TC30,
 	DPDM_TA_HVDCP20,
 	NR_DPDM_TA,
 };
