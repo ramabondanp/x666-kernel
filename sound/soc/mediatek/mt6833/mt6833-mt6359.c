@@ -6,7 +6,10 @@
  *  Author: Eason Yen <eason.yen@mediatek.com>
  */
 
+#include <linux/delay.h>
+#include <linux/gpio.h>
 #include <linux/module.h>
+#include <linux/of_gpio.h>
 #include <linux/pm_runtime.h>
 #include <sound/pcm_params.h>
 #include <sound/soc.h>
@@ -16,6 +19,7 @@
 #include "mt6833-afe-clk.h"
 #include "mt6833-afe-gpio.h"
 #include "../../codecs/mt6359.h"
+#include "../common/mtk-sp-common.h"
 #include "../common/mtk-sp-spk-amp.h"
 
 #ifdef CONFIG_SND_SOC_AW87339
@@ -32,6 +36,124 @@
  * mt6833_mt6359_spk_amp_event()
  */
 #define EXT_SPK_AMP_W_NAME "Ext_Speaker_Amp"
+
+/*
+ * Transsion boards have one speaker that is also the receiver. Its amplifier
+ * is switched by a GPIO. The number of pulses on the pin selects the gain.
+ */
+struct tran_audio {
+	int gpio;
+	u32 playback_pulses;
+	u32 speech_pulses;
+	u32 receiver_pulses;
+	bool loopback;
+};
+
+static struct tran_audio tran_audio = { .gpio = -EINVAL };
+
+static void tran_amp_on(u32 pulses)
+{
+	if (!gpio_is_valid(tran_audio.gpio))
+		return;
+
+	while (pulses--) {
+		gpio_set_value(tran_audio.gpio, 0);
+		udelay(1);
+		gpio_set_value(tran_audio.gpio, 1);
+		udelay(1);
+	}
+}
+
+static void tran_amp_off(void)
+{
+	if (!gpio_is_valid(tran_audio.gpio))
+		return;
+
+	gpio_set_value(tran_audio.gpio, 0);
+	/* the amplifier shuts down when the pin stays low */
+	udelay(500);
+}
+
+static const char *const tran_switch_str[] = {"Off", "On"};
+
+static const struct soc_enum tran_switch_enum =
+	SOC_ENUM_SINGLE_EXT(ARRAY_SIZE(tran_switch_str), tran_switch_str);
+
+static int tran_switch_get(struct snd_kcontrol *kcontrol,
+			   struct snd_ctl_elem_value *ucontrol)
+{
+	/* the stock kernel reports Off for all of the switches */
+	ucontrol->value.enumerated.item[0] = 0;
+	return 0;
+}
+
+/* Use the speaker as the receiver */
+static int tran_2n1_speaker_set(struct snd_kcontrol *kcontrol,
+				struct snd_ctl_elem_value *ucontrol)
+{
+	if (!ucontrol->value.enumerated.item[0]) {
+		tran_amp_off();
+		return 0;
+	}
+
+	tran_amp_on(tran_audio.loopback ? tran_audio.playback_pulses :
+					  tran_audio.receiver_pulses);
+	msleep(40);
+	return 0;
+}
+
+/* Keep the amplifier alone while the HAL runs a loopback test */
+static int tran_loopback_set(struct snd_kcontrol *kcontrol,
+			     struct snd_ctl_elem_value *ucontrol)
+{
+	tran_audio.loopback = ucontrol->value.enumerated.item[0];
+	return 0;
+}
+
+static int tran_midtest_loopback_set(struct snd_kcontrol *kcontrol,
+				     struct snd_ctl_elem_value *ucontrol)
+{
+	bool on = ucontrol->value.enumerated.item[0];
+
+	if (gpio_is_valid(tran_audio.gpio)) {
+		bool amp = gpio_get_value(tran_audio.gpio);
+
+		if (on && amp)
+			gpio_set_value(tran_audio.gpio, 0);
+		else if (!on && !amp)
+			tran_amp_on(tran_audio.playback_pulses);
+	}
+
+	tran_audio.loopback = on;
+	msleep(40);
+	return 0;
+}
+
+static void tran_audio_parse_dt(struct device *dev)
+{
+	struct device_node *np;
+	int ret;
+
+	np = of_find_compatible_node(NULL, NULL, "tran_audio,audio");
+	if (!np)
+		return;
+
+	ret = of_property_read_u32(np, "extamp_mode",
+				   &tran_audio.playback_pulses);
+	if (!ret)
+		ret = of_property_read_u32(np, "extamp_speech_mode",
+					   &tran_audio.speech_pulses);
+	if (!ret)
+		ret = of_property_read_u32(np, "receiver_mode",
+					   &tran_audio.receiver_pulses);
+	if (!ret)
+		tran_audio.gpio = of_get_named_gpio(np, "extamp_gpio", 0);
+	of_node_put(np);
+
+	dev_info(dev, "%s(), gpio %d, pulses %u/%u/%u, ret %d\n", __func__,
+		 tran_audio.gpio, tran_audio.playback_pulses,
+		 tran_audio.speech_pulses, tran_audio.receiver_pulses, ret);
+}
 
 static const char *const mt6833_spk_type_str[] = {MTK_SPK_NOT_SMARTPA_STR,
 						  MTK_SPK_RICHTEK_RT5509_STR,
@@ -102,6 +224,12 @@ static int mt6833_mt6359_spk_amp_event(struct snd_soc_dapm_widget *w,
 #ifdef CONFIG_SND_SOC_SIA8109
 		sia81xx_start();
 #endif
+		if (!tran_audio.loopback)
+			tran_amp_on(mtk_get_speech_status() ?
+				    tran_audio.speech_pulses :
+				    tran_audio.playback_pulses);
+		if (gpio_is_valid(tran_audio.gpio))
+			msleep(40);
 		break;
 	case SND_SOC_DAPM_PRE_PMD:
 		/* spk amp off control */
@@ -112,6 +240,8 @@ static int mt6833_mt6359_spk_amp_event(struct snd_soc_dapm_widget *w,
 #ifdef CONFIG_SND_SOC_SIA8109
 		sia81xx_stop();
 #endif
+		if (!tran_audio.loopback)
+			tran_amp_off();
 		break;
 	default:
 		break;
@@ -138,6 +268,12 @@ static const struct snd_kcontrol_new mt6833_mt6359_controls[] = {
 		     mt6833_spk_i2s_out_type_get, NULL),
 	SOC_ENUM_EXT("MTK_SPK_I2S_IN_TYPE_GET", mt6833_spk_type_enum[1],
 		     mt6833_spk_i2s_in_type_get, NULL),
+	SOC_ENUM_EXT("Tran_2N1_Speaker_Switch", tran_switch_enum,
+		     tran_switch_get, tran_2n1_speaker_set),
+	SOC_ENUM_EXT("Tran_LoopBack_Switch", tran_switch_enum,
+		     tran_switch_get, tran_loopback_set),
+	SOC_ENUM_EXT("Tran_MidTest_LoopBack_Switch", tran_switch_enum,
+		     tran_switch_get, tran_midtest_loopback_set),
 };
 
 /*
@@ -1108,6 +1244,8 @@ static int mt6833_mt6359_dev_probe(struct platform_device *pdev)
 	}
 
 	card->dev = &pdev->dev;
+
+	tran_audio_parse_dt(&pdev->dev);
 
 	dev_info(&pdev->dev, "%s(), devm_snd_soc_register_card\n", __func__);
 
