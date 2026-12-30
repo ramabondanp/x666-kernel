@@ -27,11 +27,20 @@ struct mtk_dpdm_ta_desc {
 	const char *dt_prop;
 	int vbus;
 	unsigned int input_current;
+	bool mivr_when_detected;	/* limit a voltage drop from the start */
 	int (*set_vbus_high)(struct charger_device *chg_dev, bool high);
 };
 
 /* Checked in this order */
 static const struct mtk_dpdm_ta_desc dpdm_ta_descs[NR_DPDM_TA] = {
+	[DPDM_TA_TC30] = {
+		.name = "tc30",
+		.dt_prop = "enable_tc30",
+		.vbus = 7500000,
+		.input_current = 2400000,
+		.mivr_when_detected = true,
+		.set_vbus_high = charger_dev_set_tc30_7v5,
+	},
 	[DPDM_TA_HVDCP20] = {
 		.name = "hvdcp20",
 		.dt_prop = "enable_hvdcp20",
@@ -172,6 +181,8 @@ static int dpdm_ta_detect_ta(struct charger_manager *pinfo,
 		return ret;
 	}
 	ta->is_connect = true;
+	if (ta->desc->mivr_when_detected)
+		dpdm_ta_set_mivr(pinfo, ta->desc->vbus - DPDM_TA_MIVR_GAP);
 	return 0;
 }
 

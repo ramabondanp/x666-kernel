@@ -797,6 +797,15 @@ int charger_dev_set_hvdcp_9v(struct charger_device *charger_dev, bool high)
 	return -ENOTSUPP;
 }
 
+int charger_dev_set_tc30_7v5(struct charger_device *charger_dev, bool high)
+{
+	if (charger_dev != NULL && charger_dev->ops != NULL &&
+	    charger_dev->ops->set_tc30_7v5)
+		return charger_dev->ops->set_tc30_7v5(charger_dev, high);
+
+	return -ENOTSUPP;
+}
+
 static DEVICE_ATTR(name, 0444, charger_show_name, NULL);
 
 static struct attribute *charger_class_attrs[] = {

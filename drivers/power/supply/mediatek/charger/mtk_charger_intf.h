@@ -370,7 +370,7 @@ struct charger_manager {
 	bool enable_pe_2;
 	struct mtk_pe20 pe2;
 
-	/* HVDCP 2.0 */
+	/* TC30 and HVDCP 2.0 */
 	struct mtk_dpdm_ta dpdm_ta[NR_DPDM_TA];
 
 	/* pe 4.0 */
