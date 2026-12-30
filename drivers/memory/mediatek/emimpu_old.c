@@ -698,6 +698,9 @@ int mtk_emimpu_init_region(
 		return -EINVAL;
 	}
 
+	/* Callers free the region even if this function fails */
+	rg_info->apc = NULL;
+
 	if (!emimpu_pdev)
 		return -1;
 
