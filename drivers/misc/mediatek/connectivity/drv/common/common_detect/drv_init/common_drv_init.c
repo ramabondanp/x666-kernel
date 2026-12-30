@@ -31,25 +31,27 @@ int do_common_drv_init(int chip_id)
 
 	wmt_detect_set_chip_type(chip_id);
 
-	/* HIF-SDIO driver init */
+	/*
+	 * MT6833 talks to the chip through BTIF. SDIO and UART are only for
+	 * external chips and must not stop the other drivers. The SDIO
+	 * client is always busy here, because sdio_detect_init() has
+	 * registered it. WMT_init() ignores the results as well when the
+	 * drivers are modules.
+	 */
 	i_ret_tmp = mtk_wcn_hif_sdio_drv_init();
-	i_ret += i_ret_tmp;
-	WMT_DETECT_PR_DBG("HIF-SDIO driver init, i_ret:%d\n", i_ret);
+	WMT_DETECT_PR_DBG("HIF-SDIO driver init, i_ret:%d\n", i_ret_tmp);
 
 	/* WMT driver init */
-	i_ret_tmp = mtk_wcn_common_drv_init();
-	i_ret += i_ret_tmp;
+	i_ret = mtk_wcn_common_drv_init();
 	WMT_DETECT_PR_DBG("COMBO COMMON driver init, i_ret:%d\n", i_ret);
 
 	/* STP-UART driver init */
 	i_ret_tmp = mtk_wcn_stp_uart_drv_init();
-	i_ret += i_ret_tmp;
-	WMT_DETECT_PR_DBG("STP-UART driver init, i_ret:%d\n", i_ret);
+	WMT_DETECT_PR_DBG("STP-UART driver init, i_ret:%d\n", i_ret_tmp);
 
 	/* STP-SDIO driver init */
 	i_ret_tmp = mtk_wcn_stp_sdio_drv_init();
-	i_ret += i_ret_tmp;
-	WMT_DETECT_PR_DBG("STP-SDIO driver init, i_ret:%d\n", i_ret);
+	WMT_DETECT_PR_DBG("STP-SDIO driver init, i_ret:%d\n", i_ret_tmp);
 
 	WMT_DETECT_PR_INFO("common driver init finish:%d\n", i_ret);
 	return i_ret;

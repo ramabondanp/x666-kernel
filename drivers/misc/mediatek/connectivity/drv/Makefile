@@ -10,6 +10,10 @@ export BT_PLATFORM := connac1x
 export CFG_FM_PLAT := mt6631
 export CFG_FM_CHIP := mt6631
 
+# When built in, wmt_loader starts all drivers through /dev/wmtdetect.
+subdir-ccflags-$(CONFIG_MTK_COMBO_DRV) += -DMTK_WCN_REMOVE_KERNEL_MODULE
+subdir-ccflags-$(CONFIG_MTK_COMBO_DRV) += -DMTK_WCN_BUILT_IN_DRIVER
+
 obj-$(CONFIG_MTK_COMBO_DRV) += common/
 obj-$(CONFIG_MTK_COMBO_DRV) += connfem/
 obj-$(CONFIG_MTK_COMBO_DRV) += wlan/adaptor/
