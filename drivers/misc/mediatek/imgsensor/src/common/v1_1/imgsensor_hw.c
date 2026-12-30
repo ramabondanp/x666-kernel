@@ -4,6 +4,7 @@
  */
 
 #include <linux/delay.h>
+#include <linux/mutex.h>
 #include <linux/string.h>
 
 #include "kd_camera_typedef.h"
@@ -151,6 +152,38 @@ enum IMGSENSOR_RETURN imgsensor_hw_release_all(struct IMGSENSOR_HW *phw)
 	return IMGSENSOR_RETURN_SUCCESS;
 }
 
+/*
+ * The X666 feeds the analog supply of the main camera and of its light sensor
+ * from one GPIO. It may go down only once neither of them needs it.
+ */
+static void imgsensor_hw_set_pin(
+		struct IMGSENSOR_HW_DEVICE *pdev,
+		enum IMGSENSOR_SENSOR_IDX   sensor_idx,
+		enum IMGSENSOR_HW_PIN       pin,
+		enum IMGSENSOR_HW_PIN_STATE state)
+{
+#ifdef GC6133P740_MIPI_RAW
+	static DEFINE_MUTEX(avdd_lock);
+	static bool avdd_main, avdd_main2;
+
+	if (pin == IMGSENSOR_HW_PIN_AVDD &&
+	    (sensor_idx == IMGSENSOR_SENSOR_IDX_MAIN ||
+	     sensor_idx == IMGSENSOR_SENSOR_IDX_MAIN2)) {
+		mutex_lock(&avdd_lock);
+		if (sensor_idx == IMGSENSOR_SENSOR_IDX_MAIN)
+			avdd_main = state != IMGSENSOR_HW_PIN_STATE_LEVEL_0;
+		else
+			avdd_main2 = state != IMGSENSOR_HW_PIN_STATE_LEVEL_0;
+		if (state != IMGSENSOR_HW_PIN_STATE_LEVEL_0 ||
+		    (!avdd_main && !avdd_main2))
+			pdev->set(pdev->pinstance, sensor_idx, pin, state);
+		mutex_unlock(&avdd_lock);
+		return;
+	}
+#endif
+	pdev->set(pdev->pinstance, sensor_idx, pin, state);
+}
+
 static enum IMGSENSOR_RETURN imgsensor_hw_power_sequence(
 		struct IMGSENSOR_HW             *phw,
 		enum   IMGSENSOR_SENSOR_IDX      sensor_idx,
@@ -209,9 +242,9 @@ static enum IMGSENSOR_RETURN imgsensor_hw_power_sequence(
 					ppwr_info->pin_on_delay);
 
 				if (pdev->set != NULL)
-					pdev->set(pdev->pinstance,
-					sensor_idx,
-				    ppwr_info->pin, ppwr_info->pin_state_on);
+					imgsensor_hw_set_pin(pdev, sensor_idx,
+						ppwr_info->pin,
+						ppwr_info->pin_state_on);
 			}
 
 			mdelay(ppwr_info->pin_on_delay);
@@ -239,9 +272,9 @@ static enum IMGSENSOR_RETURN imgsensor_hw_power_sequence(
 				phw->pdev[psensor_pwr->id[ppwr_info->pin]];
 
 				if (pdev->set != NULL)
-					pdev->set(pdev->pinstance,
-					sensor_idx,
-				ppwr_info->pin, ppwr_info->pin_state_off);
+					imgsensor_hw_set_pin(pdev, sensor_idx,
+						ppwr_info->pin,
+						ppwr_info->pin_state_off);
 			}
 
 			mdelay(ppwr_info->pin_on_delay);

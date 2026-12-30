@@ -1168,6 +1168,21 @@ struct IMGSENSOR_HW_POWER_SEQ sensor_power_sequence[] = {
 		},
 	},
 #endif
+#if defined(GC6133P740_MIPI_RAW)
+	{
+		SENSOR_DRVNAME_GC6133P740_MIPI_RAW,
+		{
+			/* AVDD has to outlast PDN, so the first entry cuts it */
+			{AVDD, Vol_Low, 1},
+			{PDN, Vol_High, 1},
+			{AVDD, Vol_2800, 1, Vol_2800, 0},
+			{SensorMCLK, Vol_High, 1},
+			{PDN, Vol_Low, 1, Vol_High, 0},
+			{PDN, Vol_High, 1},
+			{PDN, Vol_Low, 1}
+		},
+	},
+#endif
 
 	/* add new sensor before this line */
 	{NULL,},
