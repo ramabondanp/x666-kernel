@@ -216,6 +216,17 @@ extern int DW9839AF_PowerDown(struct i2c_client *pstAF_I2Cclient,
 				int *pAF_Opened);
 extern int DW9839AF_GetFileName(unsigned char *pFileName);
 
+#define AW8601WAF_SetI2Cclient AW8601WAF_SetI2Cclient_Main
+#define AW8601WAF_Ioctl AW8601WAF_Ioctl_Main
+#define AW8601WAF_Release AW8601WAF_Release_Main
+#define AW8601WAF_GetFileName AW8601WAF_GetFileName_Main
+extern int AW8601WAF_SetI2Cclient(struct i2c_client *pstAF_I2Cclient,
+				  spinlock_t *pAF_SpinLock, int *pAF_Opened);
+extern long AW8601WAF_Ioctl(struct file *a_pstFile, unsigned int a_u4Command,
+			    unsigned long a_u4Param);
+extern int AW8601WAF_Release(struct inode *a_pstInode, struct file *a_pstFile);
+extern int AW8601WAF_GetFileName(unsigned char *pFileName);
+
 #define GT9764AF_SetI2Cclient GT9764AF_SetI2Cclient_Main
 #define GT9764AF_Ioctl GT9764AF_Ioctl_Main
 #define GT9764AF_Release GT9764AF_Release_Main
