@@ -16,3 +16,4 @@ obj-$(CONFIG_MTK_COMBO_DRV) += wlan/adaptor/
 obj-$(CONFIG_MTK_COMBO_DRV) += bt/mt66xx/wmt/
 obj-$(CONFIG_MTK_COMBO_DRV) += gps/
 obj-$(CONFIG_MTK_COMBO_DRV) += fmradio/
+obj-$(CONFIG_MTK_COMBO_DRV) += wlan/core/gen4m/
