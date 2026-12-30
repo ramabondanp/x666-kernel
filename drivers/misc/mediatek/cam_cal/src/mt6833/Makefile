@@ -13,6 +13,9 @@ subdir-ccflags-y += -I$(MTK_CUSTOM_PATH)/imgsensor/inc \
                     -I$(CAM_CAL_PLATFORM_SRC_PATH) \
                     -I$(CAM_CAL_SRC_PATH)/common/$(COMMON_VERSION)
 subdir-ccflags-y += -I$(srctree)/drivers/i2c/busses/
+ifneq ($(findstring gc08a3p740_mipi_raw,$(CONFIG_CUSTOM_KERNEL_IMGSENSOR)),)
+subdir-ccflags-y += -DGC08A3P740_MIPI_RAW
+endif
 
 # Common code
 obj-y += ../common/$(COMMON_VERSION)/eeprom_driver.o
