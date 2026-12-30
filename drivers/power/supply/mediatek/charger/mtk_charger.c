@@ -995,7 +995,7 @@ void do_sw_jeita_state_machine(struct charger_manager *info)
 				info->data.temp_t3_thres);
 			sw_jeita->sm = TEMP_T2_TO_T3;
 		}
-	} else if (info->battery_temp >= info->data.temp_t1_thres) {
+	} else if (info->battery_temp > info->data.temp_t1_thres) {
 		if ((sw_jeita->sm == TEMP_T0_TO_T1
 		     || sw_jeita->sm == TEMP_BELOW_T0)
 		    && (info->battery_temp
@@ -1018,7 +1018,7 @@ void do_sw_jeita_state_machine(struct charger_manager *info)
 
 			sw_jeita->sm = TEMP_T1_TO_T2;
 		}
-	} else if (info->battery_temp >= info->data.temp_t0_thres) {
+	} else if (info->battery_temp > info->data.temp_t0_thres) {
 		if ((sw_jeita->sm == TEMP_BELOW_T0)
 		    && (info->battery_temp
 			<= info->data.temp_t0_thres_plus_x_degree)) {
