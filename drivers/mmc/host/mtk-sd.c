@@ -2499,8 +2499,8 @@ static void msdc_cqe_enable(struct mmc_host *mmc)
 	sdr_set_bits(host->base + MSDC_PATCH_BIT1, MSDC_PB1_BUSY_CHECK_SEL);
 	/* default write data / busy timeout 20s */
 	msdc_set_busy_timeout(host, 20 * 1000000000ULL, 0);
-	/* default read data timeout 100ms */
-	msdc_set_timeout(host, 100 * 1000000, 0);
+	/* default read data timeout 1s */
+	msdc_set_timeout(host, 1000000000ULL, 0);
 }
 
 void msdc_cqe_disable(struct mmc_host *mmc, bool recovery)
